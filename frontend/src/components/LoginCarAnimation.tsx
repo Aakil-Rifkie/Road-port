@@ -53,14 +53,17 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     // Fewer, well-spaced waypoints for one continuous, wiggle-free arch
     // entering from bottom-left and exiting off-screen bottom-right
-    const padX = Math.max(54, Math.min(88, (width - rect.width) * 0.32));
-    const padTop = Math.max(46, Math.min(72, rect.top * 0.48));
+    const padX = Math.max(48, Math.min(72, (width - rect.width) * 0.25));
+    const padTop = Math.max(38, Math.min(58, rect.top * 0.42));
 
     const points = [
-      { x: -90, y: Math.min(height - 40, rect.top + rect.height * 0.65) },
-      { x: rect.left - padX * 0.7, y: rect.top - padTop * 0.65 },
-      { x: rect.right + padX * 0.7, y: rect.top - padTop * 0.65 },
-      { x: width + 100, y: rect.top + rect.height * 0.55 },
+      { x: -90, y: rect.top + rect.height * 0.48 },
+      { x: rect.left - padX * 0.75, y: rect.top + rect.height * 0.22 },
+      { x: rect.left - padX * 0.45, y: rect.top - padTop * 0.65 },
+      { x: rect.left + rect.width * 0.5, y: rect.top - padTop * 0.75 },
+      { x: rect.right + padX * 0.5, y: rect.top - padTop * 0.55 },
+      { x: rect.right + padX * 0.65, y: rect.top + rect.height * 0.62 },
+      { x: width + 100, y: rect.top + rect.height * 0.78 },
     ];
 
     let prevLeft: { x: number; y: number } | null = null;
@@ -124,11 +127,11 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
     const tl = gsap.timeline({ delay: 0.15 });
 
     tl.to(carEl, {
-      duration: 3.1,
-      ease: "power2.inOut",
+      duration: 4.0,
+      ease: "power1.inOut",
       motionPath: {
         path: points,
-        curviness: 1.55,
+        curviness: 1.4,
         autoRotate: true,
       },
       onUpdate() {
