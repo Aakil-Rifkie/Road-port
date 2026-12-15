@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import logo from "../assets/logo.png";
+import LoginCarAnimation from "../components/LoginCarAnimation";
 import type { PublicUser } from "../types/user";
 import API from "../api/axios";
 
@@ -17,6 +18,7 @@ interface Props {
 
 export default function Login({ onLogin }: Props) {
   const navigate = useNavigate();
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const [page, setPage] = useState<"login" | "register">("login");
 
   const [loginEmail, setLoginEmail] = useState<string>("");
@@ -109,8 +111,12 @@ export default function Login({ onLogin }: Props) {
     ${err ? "border-red-400" : "border-gray-200 focus:border-black"}`;
 
   return (
-    <div className="min-h-screen bg-yellow-300 flex items-center justify-center p-4 font-mono">
-      <div className="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row min-h-[520px]">
+    <div className="relative min-h-screen bg-yellow-300 flex items-center justify-center p-4 font-mono overflow-hidden">
+      <LoginCarAnimation cardRef={cardRef} />
+      <div
+        ref={cardRef}
+        className="relative z-10 bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row min-h-[520px]"
+      >
 
         {/* Left panel — hidden on mobile */}
         <div className="hidden md:flex bg-gray-50 border-r border-gray-100 md:w-2/5 flex-col p-8">
