@@ -9,9 +9,11 @@ interface LoginCarAnimationProps {
 }
 
 /**
- * Animates a top-down black car entering from the bottom-left, hitting a subtle
- * cracked pothole on the left curve, fishtailing in a wide swerve across the top
- * with darker skid marks, then recovering and exiting off-screen bottom-right.
+ * Choreography:
+ * 1. Enters from bottom-left and rounds the top-left curve smoothly.
+ * 2. Cruises straight and steady above the login card.
+ * 3. Hits a subtle cracked pothole mid-straightaway.
+ * 4. Jolts, swerves off-line, spins out with dark skid marks, and slides off-frame.
  */
 export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -24,7 +26,6 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
     const cardEl = cardRef.current;
     if (!canvas || !carEl || !cardEl) return;
 
-    // Skip on narrow screens where there is no room around the card
     if (window.innerWidth < 768) {
       carEl.style.opacity = "0";
       return;
@@ -53,26 +54,22 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     const rect = cardEl.getBoundingClientRect();
 
-    const padX = Math.max(58, Math.min(92, (width - rect.width) * 0.3));
-    const padTop = Math.max(48, Math.min(72, rect.top * 0.5));
+    const padX = Math.max(54, Math.min(82, (width - rect.width) * 0.28));
+    const padTop = Math.max(46, Math.min(68, rect.top * 0.48));
 
     const L = rect.left - padX;
     const R = rect.right + padX;
     const T = rect.top - padTop;
-    const midX = rect.left + rect.width * 0.5;
-    const startY = Math.min(height - 24, rect.bottom + 10);
-    const exitY = rect.top + rect.height * 0.86;
+    const startY = Math.min(height - 30, rect.top + rect.height * 0.62);
 
-    // Pothole placed on the left approach so the car has plenty of room to swerve
-    const potholeX = Math.max(70, L - 34);
-    const potholeY = rect.top + rect.height * 0.2;
+    // Pothole sits in the middle of the straight horizontal cruise above the card
+    const potholeX = rect.left + rect.width * 0.44;
+    const potholeY = T;
 
-    // Draw a subtle, sketchy cracked-asphalt pothole rather than a solid black circle
     const drawSubtlePothole = (px: number, py: number) => {
       ctx.save();
       ctx.translate(px, py);
 
-      // Soft recessed shadow
       ctx.fillStyle = "rgba(35, 28, 8, 0.16)";
       ctx.beginPath();
       ctx.moveTo(-16, -2);
@@ -85,13 +82,11 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       ctx.closePath();
       ctx.fill();
 
-      // Deeper inner lip on one edge for subtle depth
       ctx.fillStyle = "rgba(24, 20, 10, 0.28)";
       ctx.beginPath();
       ctx.ellipse(-2, -1, 9, 5, -0.35, 0, Math.PI * 2);
       ctx.fill();
 
-      // Jagged broken edge outline
       ctx.strokeStyle = "rgba(20, 20, 20, 0.45)";
       ctx.lineWidth = 1.4;
       ctx.lineJoin = "round";
@@ -106,7 +101,6 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       ctx.closePath();
       ctx.stroke();
 
-      // Radiating hairline asphalt cracks
       ctx.strokeStyle = "rgba(20, 20, 20, 0.38)";
       ctx.lineWidth = 1.1;
       ctx.lineCap = "round";
@@ -129,29 +123,31 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     drawSubtlePothole(potholeX, potholeY);
 
-    // Path: enter bottom-left -> curve up into pothole -> big wide swerve across top -> exit right
+    // 1) Drive & turn smoothly onto the straightaway
+    // 2) Cruise straight into (potholeX, potholeY)
+    // 3) Swerve sharply off-line and slide off the right edge of the frame
     const svgPath = [
       `M -90 ${startY}`,
-      `C ${potholeX - 110} ${startY - 20}, ${potholeX - 10} ${rect.top + rect.height * 0.52}, ${potholeX} ${potholeY}`,
-      // Hit pothole: kick wide up-left then swerve dramatically over the top
-      `C ${potholeX + 10} ${potholeY - 58}, ${L + 20} ${T - 34}, ${rect.left + rect.width * 0.22} ${T - 26}`,
-      // Counter-steer dip toward top-center, then catch the slide toward top-right
-      `S ${midX + 40} ${T + 14}, ${rect.right - rect.width * 0.14} ${T - 12}`,
-      // Recover smoothly around the right side and exit off-screen
-      `S ${R + 28} ${T + 42}, ${R + 28} ${rect.top + rect.height * 0.36}`,
-      `S ${R + 120} ${exitY - 10}, ${width + 110} ${exitY}`,
+      `C ${L - 40} ${startY - 10}, ${L - 10} ${rect.top + rect.height * 0.2}, ${L + 10} ${T + 45}`,
+      `C ${L + 24} ${T + 6}, ${L + 55} ${T}, ${L + 130} ${T}`,
+      `L ${potholeX} ${potholeY}`,
+      // Hit pothole -> swerve up, fishtail down-right, and slide off-screen right
+      `C ${potholeX + 55} ${T}, ${potholeX + 90} ${T - 34}, ${potholeX + 165} ${T - 26}`,
+      `C ${potholeX + 245} ${T - 16}, ${R + 30} ${T + 25}, ${R + 65} ${rect.top + rect.height * 0.35}`,
+      `S ${R + 130} ${rect.top + rect.height * 0.68}, ${width + 120} ${rect.top + rect.height * 0.78}`,
     ].join(" ");
 
     let prevLeft: { x: number; y: number } | null = null;
     let prevRight: { x: number; y: number } | null = null;
     let hitTriggered = false;
+    let hitProgress = 1;
 
     gsap.set(carEl, {
       x: -90,
       y: startY,
       xPercent: -50,
       yPercent: -50,
-      rotation: -20,
+      rotation: -15,
       opacity: 1,
     });
 
@@ -178,14 +174,14 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       ctx.save();
       ctx.lineCap = "butt";
 
-      ctx.strokeStyle = `rgba(18, 18, 18, ${0.13 + intensity * 0.26})`;
+      ctx.strokeStyle = `rgba(18, 18, 18, ${0.1 + intensity * 0.3})`;
       ctx.lineWidth = 6.5;
       ctx.beginPath();
       ctx.moveTo(fx, fy);
       ctx.lineTo(tx, ty);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(14, 14, 14, ${0.24 + intensity * 0.44})`;
+      ctx.strokeStyle = `rgba(14, 14, 14, ${0.2 + intensity * 0.5})`;
       ctx.lineWidth = 1.6;
       for (const offset of [-1.9, 1.9]) {
         ctx.beginPath();
@@ -200,7 +196,7 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
     const tl = gsap.timeline({ delay: 0.15 });
 
     tl.to(carEl, {
-      duration: 4.2,
+      duration: 4.1,
       ease: "power1.inOut",
       motionPath: {
         path: svgPath,
@@ -213,32 +209,33 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
         const rotDeg = Number(gsap.getProperty(carEl, "rotation"));
 
         const distToPothole = Math.hypot(x - potholeX, y - potholeY);
-        if (!hitTriggered && distToPothole < 28) {
+        if (!hitTriggered && distToPothole < 24) {
           hitTriggered = true;
+          hitProgress = progress;
           if (carBodyRef.current) {
             gsap.fromTo(
               carBodyRef.current,
-              { scale: 1.16 },
-              { scale: 1, duration: 0.48, ease: "elastic.out(1, 0.4)" },
+              { scale: 1.18 },
+              { scale: 1, duration: 0.45, ease: "elastic.out(1, 0.4)" },
             );
           }
         }
 
-        // Smooth bell curve of swerve intensity & fishtail slip after hitting the pothole
-        const swerveStart = 0.24;
-        const swerveEnd = 0.72;
-        let intensity = 0.15;
-        let slipDeg = 0;
+        // Before hitting the pothole: steady driving with light tracks.
+        // After hitting the pothole: car spins out (~300 deg) off-frame with dark skid marks!
+        let intensity = 0.12;
+        let spinDeg = 0;
 
-        if (progress >= swerveStart && progress <= swerveEnd) {
-          const t = (progress - swerveStart) / (swerveEnd - swerveStart);
-          const envelope = Math.sin(t * Math.PI); // 0 -> 1 -> 0 smoothly
-          intensity = 0.15 + envelope * 0.85;
-          slipDeg = Math.sin(t * Math.PI * 2.5) * 15 * envelope;
-          carEl.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotate(${rotDeg + slipDeg}deg)`;
+        if (hitTriggered) {
+          const postT = Math.min(1, (progress - hitProgress) / (1 - hitProgress));
+          // Ease out the spin so it whips sharply right after impact and keeps sliding off-frame
+          const easedSpin = 1 - Math.pow(1 - postT, 2.2);
+          spinDeg = easedSpin * 310;
+          intensity = 0.95;
+          carEl.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotate(${rotDeg + spinDeg}deg)`;
         }
 
-        const rad = ((rotDeg + slipDeg) * Math.PI) / 180;
+        const rad = ((rotDeg + spinDeg) * Math.PI) / 180;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
 
