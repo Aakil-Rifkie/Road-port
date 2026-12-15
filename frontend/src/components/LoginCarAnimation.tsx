@@ -51,30 +51,36 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     const rect = cardEl.getBoundingClientRect();
 
-    // Fewer, well-spaced waypoints for one continuous, wiggle-free arch
-    // entering from bottom-left and exiting off-screen bottom-right
-    const padX = Math.max(48, Math.min(72, (width - rect.width) * 0.25));
-    const padTop = Math.max(38, Math.min(58, rect.top * 0.42));
+    // Smooth, tangent-continuous SVG cubic Bezier path hugging the login card
+    const padX = Math.max(46, Math.min(68, (width - rect.width) * 0.24));
+    const padTop = Math.max(36, Math.min(54, rect.top * 0.4));
 
-    const points = [
-      { x: -90, y: rect.top + rect.height * 0.48 },
-      { x: rect.left - padX * 0.75, y: rect.top + rect.height * 0.22 },
-      { x: rect.left - padX * 0.45, y: rect.top - padTop * 0.65 },
-      { x: rect.left + rect.width * 0.5, y: rect.top - padTop * 0.75 },
-      { x: rect.right + padX * 0.5, y: rect.top - padTop * 0.55 },
-      { x: rect.right + padX * 0.65, y: rect.top + rect.height * 0.62 },
-      { x: width + 100, y: rect.top + rect.height * 0.78 },
-    ];
+    const L = rect.left - padX;
+    const R = rect.right + padX;
+    const T = rect.top - padTop;
+    const startY = rect.top + rect.height * 0.48;
+    const exitY = rect.top + rect.height * 0.78;
+    const sideTopY = rect.top + rect.height * 0.14;
+
+    const svgPath = [
+      `M -90 ${startY}`,
+      `C ${L - 70} ${startY}, ${L - 12} ${rect.top + rect.height * 0.36}, ${L} ${sideTopY}`,
+      `C ${L + 10} ${T}, ${L + 36} ${T}, ${L + 100} ${T}`,
+      `L ${R - 100} ${T}`,
+      `C ${R - 36} ${T}, ${R - 10} ${T}, ${R} ${sideTopY}`,
+      `C ${R + 10} ${rect.top + rect.height * 0.42}, ${R - 8} ${exitY}, ${R + 75} ${exitY}`,
+      `L ${width + 100} ${exitY}`,
+    ].join(" ");
 
     let prevLeft: { x: number; y: number } | null = null;
     let prevRight: { x: number; y: number } | null = null;
 
     gsap.set(carEl, {
-      x: points[0].x,
-      y: points[0].y,
+      x: -90,
+      y: startY,
       xPercent: -50,
       yPercent: -50,
-      rotation: -35,
+      rotation: 0,
       opacity: 1,
     });
 
@@ -130,23 +136,15 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       duration: 4.0,
       ease: "power1.inOut",
       motionPath: {
-        path: points,
-        curviness: 1.4,
+        path: svgPath,
         autoRotate: true,
       },
       onUpdate() {
-        const progress = this.progress();
         const x = Number(gsap.getProperty(carEl, "x"));
         const y = Number(gsap.getProperty(carEl, "y"));
         const rotDeg = Number(gsap.getProperty(carEl, "rotation"));
 
-        const corner1 = Math.exp(-Math.pow((progress - 0.28) / 0.11, 2));
-        const corner2 = Math.exp(-Math.pow((progress - 0.72) / 0.11, 2));
-        const driftDeg = corner1 * 8 - corner2 * 10;
-
-        carEl.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotate(${rotDeg + driftDeg}deg)`;
-
-        const rad = ((rotDeg + driftDeg) * Math.PI) / 180;
+        const rad = (rotDeg * Math.PI) / 180;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
 
