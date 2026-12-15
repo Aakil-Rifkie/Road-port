@@ -58,10 +58,9 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     const points = [
       { x: -90, y: Math.min(height - 40, rect.top + rect.height * 0.65) },
-      { x: rect.left - padX * 0.8, y: rect.top - padTop * 0.55 },
-      { x: rect.left + rect.width * 0.5, y: rect.top - padTop },
-      { x: rect.right + padX * 0.85, y: rect.top - padTop * 0.45 },
-      { x: rect.right + padX * 0.95, y: height + 100 },
+      { x: rect.left - padX * 0.7, y: rect.top - padTop * 0.65 },
+      { x: rect.right + padX * 0.7, y: rect.top - padTop * 0.65 },
+      { x: width + 100, y: rect.top + rect.height * 0.55 },
     ];
 
     let prevLeft: { x: number; y: number } | null = null;
@@ -125,19 +124,26 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
     const tl = gsap.timeline({ delay: 0.15 });
 
     tl.to(carEl, {
-      duration: 5.0,
-      ease: "power1.inOut",
+      duration: 3.1,
+      ease: "power2.inOut",
       motionPath: {
         path: points,
-        curviness: 1.35,
+        curviness: 1.55,
         autoRotate: true,
       },
       onUpdate() {
+        const progress = this.progress();
         const x = Number(gsap.getProperty(carEl, "x"));
         const y = Number(gsap.getProperty(carEl, "y"));
         const rotDeg = Number(gsap.getProperty(carEl, "rotation"));
 
-        const rad = (rotDeg * Math.PI) / 180;
+        const corner1 = Math.exp(-Math.pow((progress - 0.28) / 0.11, 2));
+        const corner2 = Math.exp(-Math.pow((progress - 0.72) / 0.11, 2));
+        const driftDeg = corner1 * 8 - corner2 * 10;
+
+        carEl.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotate(${rotDeg + driftDeg}deg)`;
+
+        const rad = ((rotDeg + driftDeg) * Math.PI) / 180;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
 
