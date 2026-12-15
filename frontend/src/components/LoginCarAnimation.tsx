@@ -9,8 +9,8 @@ interface LoginCarAnimationProps {
 }
 
 /**
- * Animates a top-down black car driving around the login card on page load,
- * leaving behind dual tire skid marks on a high-DPI canvas, before parking smoothly.
+ * Animates a top-down black car driving smoothly around the login card
+ * and exiting off-screen, leaving uniform dual tire skid marks behind.
  */
 export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -32,6 +32,11 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       "(prefers-reduced-motion: reduce)",
     ).matches;
 
+    if (prefersReducedMotion) {
+      carEl.style.opacity = "0";
+      return;
+    }
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -46,90 +51,71 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     const rect = cardEl.getBoundingClientRect();
 
-    // Waypoints arching from bottom-left, over the top of the card, and parking on the right
-    const padX = Math.max(46, Math.min(78, (width - rect.width) * 0.28));
-    const padTop = Math.max(44, Math.min(68, rect.top * 0.45));
+    // Fewer, well-spaced waypoints for one continuous, wiggle-free arch
+    // entering from bottom-left and exiting off-screen bottom-right
+    const padX = Math.max(54, Math.min(88, (width - rect.width) * 0.32));
+    const padTop = Math.max(46, Math.min(72, rect.top * 0.48));
 
     const points = [
-      { x: -60, y: rect.top + rect.height * 0.56 },
-      { x: rect.left - padX * 1.15, y: rect.top + rect.height * 0.22 },
-      { x: rect.left - padX * 0.55, y: rect.top - padTop * 0.85 },
+      { x: -90, y: Math.min(height - 40, rect.top + rect.height * 0.65) },
+      { x: rect.left - padX * 0.8, y: rect.top - padTop * 0.55 },
       { x: rect.left + rect.width * 0.5, y: rect.top - padTop },
-      { x: rect.right + padX * 0.65, y: rect.top - padTop * 0.78 },
-      { x: rect.right + padX * 1.05, y: rect.top + rect.height * 0.14 },
-      { x: rect.right + padX * 0.92, y: rect.top + rect.height * 0.54 },
+      { x: rect.right + padX * 0.85, y: rect.top - padTop * 0.45 },
+      { x: rect.right + padX * 0.95, y: height + 100 },
     ];
-
-    if (prefersReducedMotion) {
-      const last = points[points.length - 1];
-      gsap.set(carEl, {
-        x: last.x,
-        y: last.y,
-        rotation: 92,
-        opacity: 1,
-      });
-      return;
-    }
 
     let prevLeft: { x: number; y: number } | null = null;
     let prevRight: { x: number; y: number } | null = null;
-    let prevX = points[0].x;
-    let prevY = points[0].y;
-    let stepCount = 0;
 
-    // Initialize car off-screen on the left
     gsap.set(carEl, {
       x: points[0].x,
       y: points[0].y,
       xPercent: -50,
       yPercent: -50,
-      rotation: -45,
+      rotation: -35,
       opacity: 1,
     });
 
-    const drawTreadSegment = (
+    // Draw a clean, uniform dual-rib tire track segment without overlapping round-cap blotches
+    const drawUniformTrack = (
       from: { x: number; y: number },
       to: { x: number; y: number },
-      alpha: number,
-      treadPhase: number,
     ) => {
       const dx = to.x - from.x;
       const dy = to.y - from.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 0.4) return;
+      if (dist < 0.25) return;
 
       const nx = -dy / dist;
       const ny = dx / dist;
 
-      // Outer rubber edge lines + subtle center rib for a realistic tire tread feel
-      ctx.save();
-      ctx.lineCap = "round";
+      // Slightly extend both ends by 0.35px along the tangent so adjacent segments
+      // butt cleanly with zero gaps and zero double-alpha overlap
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const fx = from.x - ux * 0.2;
+      const fy = from.y - uy * 0.2;
+      const tx = to.x + ux * 0.2;
+      const ty = to.y + uy * 0.2;
 
-      // Main soft rubber smudge
-      ctx.strokeStyle = `rgba(18, 18, 18, ${alpha * 0.42})`;
+      ctx.save();
+      ctx.lineCap = "butt";
+
+      // Soft outer rubber base
+      ctx.strokeStyle = "rgba(18, 18, 18, 0.22)";
       ctx.lineWidth = 6.5;
       ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(to.x, to.y);
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(tx, ty);
       ctx.stroke();
 
-      // Dual crisp tread ribs
-      ctx.strokeStyle = `rgba(12, 12, 12, ${alpha * 0.72})`;
+      // Crisp inner tread ribs
+      ctx.strokeStyle = "rgba(14, 14, 14, 0.42)";
       ctx.lineWidth = 1.6;
-      for (const offset of [-2.1, 2.1]) {
+      for (const offset of [-1.9, 1.9]) {
         ctx.beginPath();
-        ctx.moveTo(from.x + nx * offset, from.y + ny * offset);
-        ctx.lineTo(to.x + nx * offset, to.y + ny * offset);
-        ctx.stroke();
-      }
-
-      // Periodic chevron/tread ticks
-      if (treadPhase % 2 === 0) {
-        ctx.strokeStyle = `rgba(15, 15, 15, ${alpha * 0.55})`;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(from.x - nx * 3.1, from.y - ny * 3.1);
-        ctx.lineTo(to.x + nx * 3.1, to.y + ny * 3.1);
+        ctx.moveTo(fx + nx * offset, fy + ny * offset);
+        ctx.lineTo(tx + nx * offset, ty + ny * offset);
         ctx.stroke();
       }
 
@@ -139,33 +125,19 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
     const tl = gsap.timeline({ delay: 0.15 });
 
     tl.to(carEl, {
-      duration: 3.1,
-      ease: "power2.inOut",
+      duration: 5.0,
+      ease: "power1.inOut",
       motionPath: {
         path: points,
-        curviness: 1.45,
+        curviness: 1.35,
         autoRotate: true,
       },
       onUpdate() {
-        const progress = this.progress();
         const x = Number(gsap.getProperty(carEl, "x"));
         const y = Number(gsap.getProperty(carEl, "y"));
         const rotDeg = Number(gsap.getProperty(carEl, "rotation"));
 
-        // Subtle slip/drift angle on the two main cornering arcs
-        const corner1 = Math.exp(-Math.pow((progress - 0.24) / 0.1, 2));
-        const corner2 = Math.exp(-Math.pow((progress - 0.72) / 0.11, 2));
-        const driftDeg = corner1 * 8 - corner2 * 10;
-
-        // Apply slight visual oversteer without fighting MotionPath's next frame
-        carEl.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotate(${rotDeg + driftDeg}deg)`;
-
-        const speed = Math.hypot(x - prevX, y - prevY);
-        prevX = x;
-        prevY = y;
-
-        // Compute rear-left and rear-right tire world positions
-        const rad = ((rotDeg + driftDeg) * Math.PI) / 180;
+        const rad = (rotDeg * Math.PI) / 180;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
 
@@ -181,20 +153,16 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
           y: y + sin * rearDist + cos * halfTrack,
         };
 
-        // Fade in at entry, stronger during corners, fade out gently before parking
-        const entryFade = Math.min(1, progress / 0.08);
-        const parkFade = progress > 0.84 ? Math.max(0, 1 - (progress - 0.84) / 0.14) : 1;
-        const cornerBoost = 0.22 + (corner1 + corner2) * 0.48 + Math.min(0.18, speed * 0.012);
-        const alpha = Math.min(0.82, entryFade * parkFade * cornerBoost);
-
-        if (prevLeft && prevRight && alpha > 0.02) {
-          stepCount++;
-          drawTreadSegment(prevLeft, leftTire, alpha, stepCount);
-          drawTreadSegment(prevRight, rightTire, alpha, stepCount);
+        if (prevLeft && prevRight) {
+          drawUniformTrack(prevLeft, leftTire);
+          drawUniformTrack(prevRight, rightTire);
         }
 
         prevLeft = leftTire;
         prevRight = rightTire;
+      },
+      onComplete() {
+        carEl.style.opacity = "0";
       },
     });
 
@@ -213,9 +181,7 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
         aria-hidden="true"
       >
         {/* Soft ground shadow */}
-        <div
-          className="absolute inset-x-1 inset-y-0.5 rounded-full bg-black/20 blur-[4px] translate-y-1"
-        />
+        <div className="absolute inset-x-1 inset-y-0.5 rounded-full bg-black/20 blur-[4px] translate-y-1" />
         {/* Top-down plain black car silhouette */}
         <svg
           viewBox="0 0 120 60"
@@ -224,14 +190,8 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
           xmlns="http://www.w3.org/2000/svg"
         >
           {/* Side mirrors */}
-          <path
-            d="M72 8 C74 3, 78 3, 79 8 Z"
-            fill="#111111"
-          />
-          <path
-            d="M72 52 C74 57, 78 57, 79 52 Z"
-            fill="#111111"
-          />
+          <path d="M72 8 C74 3, 78 3, 79 8 Z" fill="#111111" />
+          <path d="M72 52 C74 57, 78 57, 79 52 Z" fill="#111111" />
 
           {/* Main body (front facing right) */}
           <path
