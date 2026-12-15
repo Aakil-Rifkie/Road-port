@@ -9,12 +9,14 @@ interface LoginCarAnimationProps {
 }
 
 /**
- * Animates a top-down black car driving smoothly around the login card
- * and exiting off-screen, leaving uniform dual tire skid marks behind.
+ * Animates a top-down black car driving around the login card, hitting a
+ * pothole along the top stretch, jolting & swerving with dark skid marks
+ * before recovering and exiting off-screen.
  */
 export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const carRef = useRef<HTMLDivElement | null>(null);
+  const carBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -51,28 +53,84 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     const rect = cardEl.getBoundingClientRect();
 
-    // Wide, natural racing-line SVG cubic Bezier path using S (reflected handles)
-    // so every turn has a generous steering radius and zero sharp corners
     const padX = Math.max(54, Math.min(82, (width - rect.width) * 0.28));
     const padTop = Math.max(46, Math.min(68, rect.top * 0.48));
 
     const L = rect.left - padX;
     const R = rect.right + padX;
     const T = rect.top - padTop;
-    const midX = rect.left + rect.width * 0.5;
     const startY = rect.top + rect.height * 0.45;
     const exitY = rect.top + rect.height * 0.92;
 
+    // Pothole sits on the upper road stretch before the swerve
+    const potholeX = rect.left + rect.width * 0.3;
+    const potholeY = T - 6;
+
+    // Draw the pothole crater & small road cracks on the canvas
+    const drawPothole = (px: number, py: number) => {
+      ctx.save();
+      ctx.translate(px, py);
+
+      // Outer cracked asphalt rim
+      ctx.fillStyle = "rgba(25, 25, 25, 0.22)";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 22, 13, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Irregular jagged pothole hole
+      ctx.fillStyle = "#18181b";
+      ctx.beginPath();
+      ctx.moveTo(-16, -2);
+      ctx.bezierCurveTo(-14, -10, -3, -11, 5, -9);
+      ctx.bezierCurveTo(14, -7, 18, -1, 15, 5);
+      ctx.bezierCurveTo(11, 10, -2, 10, -11, 7);
+      ctx.bezierCurveTo(-17, 5, -18, 2, -16, -2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner shadow depth
+      ctx.fillStyle = "#09090b";
+      ctx.beginPath();
+      ctx.ellipse(-1, 1, 9, 4.5, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Radiating hairline asphalt cracks
+      ctx.strokeStyle = "rgba(24, 24, 27, 0.55)";
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = "round";
+      const cracks = [
+        [-15, -3, -24, -8],
+        [14, -4, 23, -9],
+        [12, 6, 21, 11],
+        [-10, 7, -18, 12],
+      ];
+      for (const [x1, y1, x2, y2] of cracks) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    };
+
+    drawPothole(potholeX, potholeY);
+
+    // Smooth path into the pothole, then a realistic swerve up & counter-steer
+    // before recovering around the right side and exiting off-screen
     const svgPath = [
       `M -90 ${startY}`,
       `C ${L - 140} ${rect.top + rect.height * 0.78}, ${L - 8} ${rect.top + rect.height * 0.68}, ${L - 26} ${rect.top + rect.height * 0.24}`,
-      `S ${midX - 240} ${T - 8}, ${midX} ${T - 8}`,
-      `S ${R + 26} ${T + 45}, ${R + 26} ${rect.top + rect.height * 0.32}`,
+      `S ${potholeX - 110} ${potholeY}, ${potholeX} ${potholeY}`,
+      `C ${potholeX + 42} ${potholeY}, ${potholeX + 52} ${T - 38}, ${potholeX + 95} ${T - 34}`,
+      `S ${potholeX + 165} ${T + 6}, ${potholeX + 215} ${T + 4}`,
+      `S ${R + 26} ${T + 40}, ${R + 26} ${rect.top + rect.height * 0.34}`,
       `S ${R + 130} ${rect.top + rect.height * 0.82}, ${width + 110} ${exitY}`,
     ].join(" ");
 
     let prevLeft: { x: number; y: number } | null = null;
     let prevRight: { x: number; y: number } | null = null;
+    let hitTriggered = false;
 
     gsap.set(carEl, {
       x: -90,
@@ -83,10 +141,10 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       opacity: 1,
     });
 
-    // Draw a clean, uniform dual-rib tire track segment without overlapping round-cap blotches
     const drawUniformTrack = (
       from: { x: number; y: number },
       to: { x: number; y: number },
+      intensity: number,
     ) => {
       const dx = to.x - from.x;
       const dy = to.y - from.y;
@@ -95,11 +153,9 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
       const nx = -dy / dist;
       const ny = dx / dist;
-
-      // Slightly extend both ends by 0.35px along the tangent so adjacent segments
-      // butt cleanly with zero gaps and zero double-alpha overlap
       const ux = dx / dist;
       const uy = dy / dist;
+
       const fx = from.x - ux * 0.2;
       const fy = from.y - uy * 0.2;
       const tx = to.x + ux * 0.2;
@@ -108,16 +164,14 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       ctx.save();
       ctx.lineCap = "butt";
 
-      // Soft outer rubber base
-      ctx.strokeStyle = "rgba(18, 18, 18, 0.22)";
+      ctx.strokeStyle = `rgba(18, 18, 18, ${0.14 + intensity * 0.26})`;
       ctx.lineWidth = 6.5;
       ctx.beginPath();
       ctx.moveTo(fx, fy);
       ctx.lineTo(tx, ty);
       ctx.stroke();
 
-      // Crisp inner tread ribs
-      ctx.strokeStyle = "rgba(14, 14, 14, 0.42)";
+      ctx.strokeStyle = `rgba(14, 14, 14, ${0.26 + intensity * 0.44})`;
       ctx.lineWidth = 1.6;
       for (const offset of [-1.9, 1.9]) {
         ctx.beginPath();
@@ -132,7 +186,7 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
     const tl = gsap.timeline({ delay: 0.15 });
 
     tl.to(carEl, {
-      duration: 4.0,
+      duration: 4.1,
       ease: "power1.inOut",
       motionPath: {
         path: svgPath,
@@ -143,7 +197,34 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
         const y = Number(gsap.getProperty(carEl, "y"));
         const rotDeg = Number(gsap.getProperty(carEl, "rotation"));
 
-        const rad = (rotDeg * Math.PI) / 180;
+        // Detect pothole impact when the car passes over (potholeX, potholeY)
+        const distToPothole = Math.hypot(x - potholeX, y - potholeY);
+        if (!hitTriggered && distToPothole < 24) {
+          hitTriggered = true;
+          // Quick suspension jolt on the inner car body so it doesn't conflict with position/rotation
+          if (carBodyRef.current) {
+            gsap.fromTo(
+              carBodyRef.current,
+              { scale: 1.15 },
+              { scale: 1, duration: 0.45, ease: "elastic.out(1, 0.45)" },
+            );
+          }
+        }
+
+        // Stronger, darker skid marks during the pothole swerve & recovery
+        const swerveWindow =
+          x >= potholeX - 10 && x <= potholeX + 280 && y < rect.top;
+        const intensity = swerveWindow ? 0.95 : 0.18;
+
+        // Slight counter-steer slip angle while swerving out of the pothole
+        let slipDeg = 0;
+        if (swerveWindow) {
+          const swerveT = Math.max(0, Math.min(1, (x - potholeX) / 260));
+          slipDeg = Math.sin(swerveT * Math.PI * 2) * 9 * (1 - swerveT * 0.4);
+          carEl.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotate(${rotDeg + slipDeg}deg)`;
+        }
+
+        const rad = ((rotDeg + slipDeg) * Math.PI) / 180;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
 
@@ -160,8 +241,8 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
         };
 
         if (prevLeft && prevRight) {
-          drawUniformTrack(prevLeft, leftTire);
-          drawUniformTrack(prevRight, rightTire);
+          drawUniformTrack(prevLeft, leftTire, intensity);
+          drawUniformTrack(prevRight, rightTire, intensity);
         }
 
         prevLeft = leftTire;
@@ -186,15 +267,16 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
         style={{ width: 76, height: 38 }}
         aria-hidden="true"
       >
-        {/* Soft ground shadow */}
-        <div className="absolute inset-x-1 inset-y-0.5 rounded-full bg-black/20 blur-[4px] translate-y-1" />
-        {/* Top-down plain black car silhouette */}
-        <svg
-          viewBox="0 0 120 60"
-          className="relative w-full h-full drop-shadow-sm"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
+        <div ref={carBodyRef} className="relative w-full h-full">
+          {/* Soft ground shadow */}
+          <div className="absolute inset-x-1 inset-y-0.5 rounded-full bg-black/20 blur-[4px] translate-y-1" />
+          {/* Top-down plain black car silhouette */}
+          <svg
+            viewBox="0 0 120 60"
+            className="relative w-full h-full drop-shadow-sm"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
           {/* Side mirrors */}
           <path d="M72 8 C74 3, 78 3, 79 8 Z" fill="#111111" />
           <path d="M72 52 C74 57, 78 57, 79 52 Z" fill="#111111" />
@@ -268,6 +350,7 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
             fillOpacity="0.85"
           />
         </svg>
+        </div>
       </div>
     </div>
   );
