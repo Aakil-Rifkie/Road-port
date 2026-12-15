@@ -51,25 +51,24 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
 
     const rect = cardEl.getBoundingClientRect();
 
-    // Smooth, tangent-continuous SVG cubic Bezier path hugging the login card
-    const padX = Math.max(46, Math.min(68, (width - rect.width) * 0.24));
-    const padTop = Math.max(36, Math.min(54, rect.top * 0.4));
+    // Wide, natural racing-line SVG cubic Bezier path using S (reflected handles)
+    // so every turn has a generous steering radius and zero sharp corners
+    const padX = Math.max(54, Math.min(82, (width - rect.width) * 0.28));
+    const padTop = Math.max(46, Math.min(68, rect.top * 0.48));
 
     const L = rect.left - padX;
     const R = rect.right + padX;
     const T = rect.top - padTop;
-    const startY = rect.top + rect.height * 0.48;
-    const exitY = rect.top + rect.height * 0.78;
-    const sideTopY = rect.top + rect.height * 0.14;
+    const midX = rect.left + rect.width * 0.5;
+    const startY = rect.top + rect.height * 0.45;
+    const exitY = rect.top + rect.height * 0.92;
 
     const svgPath = [
       `M -90 ${startY}`,
-      `C ${L - 70} ${startY}, ${L - 12} ${rect.top + rect.height * 0.36}, ${L} ${sideTopY}`,
-      `C ${L + 10} ${T}, ${L + 36} ${T}, ${L + 100} ${T}`,
-      `L ${R - 100} ${T}`,
-      `C ${R - 36} ${T}, ${R - 10} ${T}, ${R} ${sideTopY}`,
-      `C ${R + 10} ${rect.top + rect.height * 0.42}, ${R - 8} ${exitY}, ${R + 75} ${exitY}`,
-      `L ${width + 100} ${exitY}`,
+      `C ${L - 140} ${rect.top + rect.height * 0.78}, ${L - 8} ${rect.top + rect.height * 0.68}, ${L - 26} ${rect.top + rect.height * 0.24}`,
+      `S ${midX - 240} ${T - 8}, ${midX} ${T - 8}`,
+      `S ${R + 26} ${T + 45}, ${R + 26} ${rect.top + rect.height * 0.32}`,
+      `S ${R + 130} ${rect.top + rect.height * 0.82}, ${width + 110} ${exitY}`,
     ].join(" ");
 
     let prevLeft: { x: number; y: number } | null = null;
