@@ -1,1 +1,127 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+/* Tactile studio surface grain matching editorial lighting */
+.studio-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 200px 200px;
+}
+
+/* Multi-layer realistic studio contact + ambient shadow */
+.editorial-shadow {
+  box-shadow:
+    0 2px 6px rgba(32, 24, 0, 0.08),
+    0 18px 40px -12px rgba(42, 30, 0, 0.18),
+    0 48px 96px -24px rgba(32, 24, 0, 0.24);
+}
+
+/* Subtle top specular sheen for the dark architectural panel */
+.obsidian-surface {
+  background:
+    radial-gradient(110% 85% at 15% 0%, rgba(250, 214, 52, 0.12) 0%, rgba(250, 214, 52, 0) 52%),
+    radial-gradient(90% 70% at 88% 100%, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(165deg, #171718 0%, #0e0e10 55%, #09090b 100%);
+}
+
+/* Smooth yellow studio vignette with top-left key light */
+.yellow-stage {
+  background:
+    radial-gradient(75% 70% at 24% 18%, #ffea61 0%, rgba(255, 234, 97, 0) 65%),
+    radial-gradient(65% 65% at 85% 90%, #e5be12 0%, rgba(229, 190, 18, 0) 68%),
+    linear-gradient(145deg, #fae042 0%, #f5d123 55%, #edc516 100%);
+}
+
+/* Subtle animated underline for editorial inputs */
+.editorial-field .editorial-line {
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.editorial-field:focus-within .editorial-line {
+  transform: scaleX(1);
+}
+
+/* Sliding fill CTA button inspired by Koèsia editorial buttons */
+.editorial-cta {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.editorial-cta::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #f5d123;
+  transform: translateY(102%);
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: -1;
+}
+
+.editorial-cta:hover::before,
+.editorial-cta:focus-visible::before {
+  transform: translateY(0%);
+}
+
+.editorial-cta:active {
+  transform: scale(0.985);
+}
+
+/* Smooth fade-slide for form mode switches */
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.panel-enter {
+  animation: panelEnter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Live subtle indicator pulse */
+@keyframes quietPulse {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+.quiet-pulse {
+  animation: quietPulse 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editorial-cta::before,
+  .editorial-field .editorial-line,
+  .panel-enter,
+  .quiet-pulse {
+    animation: none !important;
+    transition: opacity 200ms ease !important;
+  }
+}

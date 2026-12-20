@@ -1,368 +1,955 @@
-import { useEffect, useRef, type RefObject } from "react";
-import gsap from "gsap";
-import { MotionPathPlugin } from "gsap/MotionPathPlugin";
-
-gsap.registerPlugin(MotionPathPlugin);
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 interface LoginCarAnimationProps {
   cardRef: RefObject<HTMLDivElement | null>;
 }
 
+interface PathSample {
+  x: number;
+  y: number;
+  len: number;
+  angleDeg: number;
+}
+
+interface Vec2 {
+  x: number;
+  y: number;
+}
+
+interface DustParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  life: number;
+  maxLife: number;
+  isSmoke: boolean;
+}
+
 /**
- * Choreography:
- * 1. Enters from bottom-left and rounds the top-left curve smoothly.
- * 2. Cruises straight and steady above the login card.
- * 3. Hits a subtle cracked pothole mid-straightaway.
- * 4. Jolts, swerves off-line, spins out with dark skid marks, and slides off-frame.
+ * Generates an organic closed contour using smooth radial harmonics (no jagged corners).
  */
+function buildOrganicContour(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  seed: number,
+  steps = 28,
+): Vec2[] {
+  const pts: Vec2[] = [];
+  for (let i = 0; i < steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    const wobble =
+      1 +
+      0.13 * Math.cos(2 * theta - seed) +
+      0.08 * Math.sin(3 * theta + seed * 1.7) +
+      0.045 * Math.cos(5 * theta - seed * 0.6);
+    pts.push({
+      x: cx + Math.cos(theta) * rx * wobble,
+      y: cy + Math.sin(theta) * ry * wobble,
+    });
+  }
+  return pts;
+}
+
+/**
+ * Traces a closed quadratic midpoint spline through the given points.
+ */
+function traceClosedSmooth(ctx: CanvasRenderingContext2D, pts: Vec2[]) {
+  const n = pts.length;
+  if (n < 3) return;
+  const startMidX = (pts[n - 1].x + pts[0].x) * 0.5;
+  const startMidY = (pts[n - 1].y + pts[0].y) * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(startMidX, startMidY);
+  for (let i = 0; i < n; i++) {
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) * 0.5, (curr.y + next.y) * 0.5);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Traces a smooth open midpoint quadratic spline through sampled points.
+ */
+function traceOpenSmooth(ctx: CanvasRenderingContext2D, pts: Vec2[]) {
+  const n = pts.length;
+  if (n < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  if (n === 2) {
+    ctx.lineTo(pts[1].x, pts[1].y);
+    return;
+  }
+  for (let i = 1; i < n - 1; i++) {
+    const midX = (pts[i].x + pts[i + 1].x) * 0.5;
+    const midY = (pts[i].y + pts[i + 1].y) * 0.5;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+  }
+  ctx.lineTo(pts[n - 1].x, pts[n - 1].y);
+}
+
+/**
+ * Draws a tapered organic hairline crack using curved sub-segments.
+ */
+function drawTaperedCrack(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  cx: number,
+  cy: number,
+  x1: number,
+  y1: number,
+  baseWidth: number,
+  alpha: number,
+) {
+  const segs = 10;
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    const px = (t: number) =>
+      (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1;
+    const py = (t: number) =>
+      (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1;
+    ctx.strokeStyle = `rgba(38, 30, 8, ${alpha * (1 - t0 * 0.85)})`;
+    ctx.lineWidth = Math.max(0.25, baseWidth * (1 - t0 * 0.82));
+    ctx.beginPath();
+    ctx.moveTo(px(t0), py(t0));
+    ctx.lineTo(px(t1), py(t1));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Computes an offset ribbon polyline along a trail's local normal,
+ * carrying forward the previous valid normal when wheel velocity pauses during a spin.
+ */
+function offsetTrail(pts: Vec2[], offset: number): Vec2[] {
+  const n = pts.length;
+  if (n < 2) return pts;
+  const out: Vec2[] = new Array(n);
+  let lastNx = 0;
+  let lastNy = -1;
+  for (let i = 0; i < n; i++) {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(n - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const d = Math.hypot(dx, dy);
+    if (d >= 0.6) {
+      lastNx = -dy / d;
+      lastNy = dx / d;
+    }
+    out[i] = {
+      x: pts[i].x + lastNx * offset,
+      y: pts[i].y + lastNy * offset,
+    };
+  }
+  return out;
+}
+
+/**
+ * Draws the sculptural recessed pothole with directional top-left studio light.
+ */
+function renderEditorialPothole(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+) {
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(-0.08);
+
+  // 1. Subtle ambient depression halo in warm amber
+  const halo = ctx.createRadialGradient(0, 0, 6, 0, 0, 38);
+  halo.addColorStop(0, "rgba(120, 92, 6, 0.22)");
+  halo.addColorStop(0.55, "rgba(145, 112, 8, 0.08)");
+  halo.addColorStop(1, "rgba(145, 112, 8, 0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 38, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Crisp bottom-right sunlit bevel lip (light source: top-left)
+  const rimPts = buildOrganicContour(1.5, 1.5, 22.5, 11.5, 0.55);
+  traceClosedSmooth(ctx, rimPts);
+  ctx.fillStyle = "rgba(255, 246, 178, 0.58)";
+  ctx.fill();
+
+  // 3. Outer worn recessed wall
+  const outerPts = buildOrganicContour(0, 0, 21, 10.5, 0.55);
+  traceClosedSmooth(ctx, outerPts);
+  const outerGrad = ctx.createLinearGradient(-18, -10, 18, 10);
+  outerGrad.addColorStop(0, "rgba(56, 44, 10, 0.50)");
+  outerGrad.addColorStop(0.52, "rgba(92, 72, 16, 0.34)");
+  outerGrad.addColorStop(1, "rgba(155, 122, 22, 0.20)");
+  ctx.fillStyle = outerGrad;
+  ctx.fill();
+
+  // Soft hairline bevel edge
+  ctx.strokeStyle = "rgba(42, 33, 8, 0.26)";
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  // 4. Deep shadowed inner basin (shifted slightly toward top-left)
+  const innerPts = buildOrganicContour(-2, -1.2, 14, 6.6, 1.15);
+  traceClosedSmooth(ctx, innerPts);
+  const innerGrad = ctx.createRadialGradient(-5, -3, 1, 0, 0, 16);
+  innerGrad.addColorStop(0, "rgba(22, 19, 10, 0.72)");
+  innerGrad.addColorStop(0.55, "rgba(38, 32, 12, 0.56)");
+  innerGrad.addColorStop(1, "rgba(68, 54, 14, 0.12)");
+  ctx.fillStyle = innerGrad;
+  ctx.fill();
+
+  // 5. Delicate inner fracture ring whisper
+  const crackRingPts = buildOrganicContour(-1, 0, 17, 8.2, 0.9);
+  traceClosedSmooth(ctx, crackRingPts);
+  ctx.strokeStyle = "rgba(32, 26, 8, 0.16)";
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+
+  // 6. Subtle curved hairline surface cracks radiating organically
+  drawTaperedCrack(ctx, -18, -3, -27, -6, -34, -12, 1.0, 0.38);
+  drawTaperedCrack(ctx, -8, -9, -11, -15, -15, -19, 0.85, 0.3);
+  drawTaperedCrack(ctx, 18, -2, 26, -5, 34, -9, 0.95, 0.34);
+  drawTaperedCrack(ctx, 13, 8, 20, 13, 27, 15, 0.8, 0.26);
+
+  // 7. Tiny subtle scattered grit specks near the exit rim
+  const pebbles: Array<[number, number, number, number]> = [
+    [25, -1.5, 1.2, 0.38],
+    [29, 3.2, 0.9, 0.32],
+    [21, 9.5, 1.1, 0.28],
+    [-23, 6.2, 0.95, 0.3],
+    [16, -9.8, 0.8, 0.24],
+    [32, -3.5, 0.75, 0.22],
+  ];
+  for (const [gx, gy, gr, ga] of pebbles) {
+    ctx.fillStyle = `rgba(38, 30, 10, ${ga})`;
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Normalizes a monotonic driving speed curve:
+ * smooth entrance -> slight corner ease -> calm straightaway -> post-impact slide.
+ */
+function easeDriveProgress(u: number): number {
+  // Slight gentle ease-in-out while preserving brisk natural momentum
+  const s = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+  return u * 0.68 + s * 0.32;
+}
+
 export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const potholeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const carRef = useRef<HTMLDivElement | null>(null);
   const carBodyRef = useRef<HTMLDivElement | null>(null);
+  const brakeGlowRef = useRef<SVGGElement | null>(null);
+  const headlightRef = useRef<SVGGElement | null>(null);
+  const [replayKey, setReplayKey] = useState(0);
+  const [canReplay, setCanReplay] = useState(false);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const potholeCanvas = potholeCanvasRef.current;
+    const fxCanvas = fxCanvasRef.current;
     const carEl = carRef.current;
+    const carBodyEl = carBodyRef.current;
     const cardEl = cardRef.current;
-    if (!canvas || !carEl || !cardEl) return;
-
-    if (window.innerWidth < 768) {
-      carEl.style.opacity = "0";
-      return;
-    }
+    if (!potholeCanvas || !fxCanvas || !carEl || !carBodyEl || !cardEl) return;
 
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
 
-    if (prefersReducedMotion) {
-      carEl.style.opacity = "0";
-      return;
-    }
+    let rafId = 0;
+    let startTimer = 0;
+    let disposed = false;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.scale(dpr, dpr);
-
-    const rect = cardEl.getBoundingClientRect();
-
-    const padX = Math.max(54, Math.min(82, (width - rect.width) * 0.28));
-    const padTop = Math.max(46, Math.min(68, rect.top * 0.48));
-
-    const L = rect.left - padX;
-    const R = rect.right + padX;
-    const T = rect.top - padTop;
-    const startY = Math.min(height - 30, rect.top + rect.height * 0.62);
-
-    // Pothole sits in the middle of the straight horizontal cruise above the card
-    const potholeX = rect.left + rect.width * 0.44;
-    const potholeY = T;
-
-    const drawSubtlePothole = (px: number, py: number) => {
-      ctx.save();
-      ctx.translate(px, py);
-
-      ctx.fillStyle = "rgba(35, 28, 8, 0.16)";
-      ctx.beginPath();
-      ctx.moveTo(-16, -2);
-      ctx.lineTo(-10, -10);
-      ctx.lineTo(3, -11);
-      ctx.lineTo(15, -5);
-      ctx.lineTo(17, 4);
-      ctx.lineTo(7, 10);
-      ctx.lineTo(-8, 9);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(24, 20, 10, 0.28)";
-      ctx.beginPath();
-      ctx.ellipse(-2, -1, 9, 5, -0.35, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = "rgba(20, 20, 20, 0.45)";
-      ctx.lineWidth = 1.4;
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(-15, -1);
-      ctx.lineTo(-9, -9);
-      ctx.lineTo(3, -10);
-      ctx.lineTo(14, -4);
-      ctx.lineTo(15, 4);
-      ctx.lineTo(6, 9);
-      ctx.lineTo(-7, 8);
-      ctx.closePath();
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(20, 20, 20, 0.38)";
-      ctx.lineWidth = 1.1;
-      ctx.lineCap = "round";
-      const cracks = [
-        [-14, -2, -23, -7],
-        [-9, -9, -12, -17],
-        [14, -4, 24, -8],
-        [15, 4, 23, 9],
-        [-7, 8, -13, 16],
-      ];
-      for (const [x1, y1, x2, y2] of cracks) {
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
-
-      ctx.restore();
+    const setupCanvas = (canvas: HTMLCanvasElement, w: number, h: number) => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      const context = canvas.getContext("2d");
+      if (!context) return null;
+      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      context.clearRect(0, 0, w, h);
+      return context;
     };
 
-    drawSubtlePothole(potholeX, potholeY);
+    const runScene = () => {
+      if (disposed) return;
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(startTimer);
+      setCanReplay(false);
 
-    // 1) Drive & turn smoothly onto the straightaway
-    // 2) Cruise straight into (potholeX, potholeY)
-    // 3) Swerve sharply off-line and slide off the right edge of the frame
-    const svgPath = [
-      `M -90 ${startY}`,
-      `C ${L - 40} ${startY - 10}, ${L - 10} ${rect.top + rect.height * 0.2}, ${L + 10} ${T + 45}`,
-      `C ${L + 24} ${T + 6}, ${L + 55} ${T}, ${L + 130} ${T}`,
-      `L ${potholeX} ${potholeY}`,
-      // Hit pothole -> swerve up, fishtail down-right, and slide off-screen right
-      `C ${potholeX + 55} ${T}, ${potholeX + 90} ${T - 34}, ${potholeX + 165} ${T - 26}`,
-      `C ${potholeX + 245} ${T - 16}, ${R + 30} ${T + 25}, ${R + 65} ${rect.top + rect.height * 0.35}`,
-      `S ${R + 130} ${rect.top + rect.height * 0.68}, ${width + 120} ${rect.top + rect.height * 0.78}`,
-    ].join(" ");
+      const width = window.innerWidth;
+      const height = window.innerHeight;
 
-    let prevLeft: { x: number; y: number } | null = null;
-    let prevRight: { x: number; y: number } | null = null;
-    let hitTriggered = false;
-    let hitProgress = 1;
+      const pCtx = setupCanvas(potholeCanvas, width, height);
+      const fCtx = setupCanvas(fxCanvas, width, height);
+      if (!pCtx || !fCtx) return;
 
-    gsap.set(carEl, {
-      x: -90,
-      y: startY,
-      xPercent: -50,
-      yPercent: -50,
-      rotation: -15,
-      opacity: 1,
-    });
-
-    const drawUniformTrack = (
-      from: { x: number; y: number },
-      to: { x: number; y: number },
-      intensity: number,
-    ) => {
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 0.25) return;
-
-      const nx = -dy / dist;
-      const ny = dx / dist;
-      const ux = dx / dist;
-      const uy = dy / dist;
-
-      const fx = from.x - ux * 0.2;
-      const fy = from.y - uy * 0.2;
-      const tx = to.x + ux * 0.2;
-      const ty = to.y + uy * 0.2;
-
-      ctx.save();
-      ctx.lineCap = "butt";
-
-      ctx.strokeStyle = `rgba(18, 18, 18, ${0.1 + intensity * 0.3})`;
-      ctx.lineWidth = 6.5;
-      ctx.beginPath();
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-
-      ctx.strokeStyle = `rgba(14, 14, 14, ${0.2 + intensity * 0.5})`;
-      ctx.lineWidth = 1.6;
-      for (const offset of [-1.9, 1.9]) {
-        ctx.beginPath();
-        ctx.moveTo(fx + nx * offset, fy + ny * offset);
-        ctx.lineTo(tx + nx * offset, ty + ny * offset);
-        ctx.stroke();
+      // Skip on narrow mobile screens or reduced-motion preference
+      if (width < 768 || prefersReducedMotion) {
+        carEl.style.opacity = "0";
+        return;
       }
 
-      ctx.restore();
-    };
+      const rect = cardEl.getBoundingClientRect();
+      const headerBottom = 64;
+      const topGap = Math.max(82, rect.top - headerBottom);
+      const roadTopY = headerBottom + topGap * 0.56;
+      const leftCurveX = Math.max(44, rect.left - Math.min(88, Math.max(52, rect.left * 0.42)));
+      const startY = Math.min(height - 96, rect.top + rect.height * 0.62);
+      const flatStartX = rect.left + 26;
+      const potholeX = rect.left + rect.width * 0.34;
+      const potholeY = roadTopY;
 
-    const tl = gsap.timeline({ delay: 0.15 });
+      // Keep swerve apex safely below header bar
+      const swerveAmp = Math.min(34, Math.max(20, (roadTopY - headerBottom - 20) * 0.78));
+      const exitY = Math.min(height - 100, rect.top + rect.height * 0.38);
 
-    tl.to(carEl, {
-      duration: 4.1,
-      ease: "power1.inOut",
-      motionPath: {
-        path: svgPath,
-        autoRotate: true,
-      },
-      onUpdate() {
-        const progress = this.progress();
-        const x = Number(gsap.getProperty(carEl, "x"));
-        const y = Number(gsap.getProperty(carEl, "y"));
-        const rotDeg = Number(gsap.getProperty(carEl, "rotation"));
+      // Render sculptural recessed pothole once on bottom layer
+      renderEditorialPothole(pCtx, potholeX, potholeY);
 
-        const distToPothole = Math.hypot(x - potholeX, y - potholeY);
-        if (!hitTriggered && distToPothole < 24) {
-          hitTriggered = true;
-          hitProgress = progress;
-          if (carBodyRef.current) {
-            gsap.fromTo(
-              carBodyRef.current,
-              { scale: 1.18 },
-              { scale: 1, duration: 0.45, ease: "elastic.out(1, 0.4)" },
-            );
+      // Build mathematically C1-continuous SVG road & swerve path
+      const turnX = leftCurveX + 8;
+      const turnY = roadTopY + (startY - roadTopY) * 0.24;
+      const handleScale = 0.55;
+      const tangentX = 0.26;
+      const tangentY = -0.965;
+      const hIn = 68;
+      const hOut = (turnY - roadTopY) * 0.92;
+
+      const svgPathD = [
+        `M -110 ${startY}`,
+        // Broad smooth sweep from bottom-left up toward left bend
+        `C ${leftCurveX - 72} ${startY - 4}, ${turnX - tangentX * hIn} ${turnY - tangentY * hIn}, ${turnX} ${turnY}`,
+        // Exact collinear exit into dead-horizontal upper straightaway
+        `C ${turnX + tangentX * hOut * handleScale} ${turnY + tangentY * hOut * handleScale}, ${leftCurveX + 42} ${roadTopY}, ${flatStartX} ${roadTopY}`,
+        // Calm steady straight cruise directly into the pothole
+        `L ${potholeX} ${roadTopY}`,
+        // Sudden evasive swerve UP away from pothole (matches horizontal incoming tangent)
+        `C ${potholeX + 54} ${roadTopY}, ${potholeX + 82} ${roadTopY - swerveAmp}, ${potholeX + 158} ${roadTopY - swerveAmp * 0.94}`,
+        // Overcorrection whip sweeping past top-right edge
+        `C ${potholeX + 245} ${roadTopY - swerveAmp * 0.88}, ${rect.right - 30} ${roadTopY + 12}, ${rect.right + 44} ${roadTopY + 34}`,
+        // Wide uncontrolled slide off-frame right
+        `C ${rect.right + 114} ${roadTopY + 54}, ${rect.right + 148} ${exitY - 12}, ${width + 150} ${exitY}`,
+      ].join(" ");
+
+      // Sample path at uniform 1.8px arc-length steps via offscreen SVGPathElement
+      const svgNS = "http://www.w3.org/2000/svg";
+      const tmpSvg = document.createElementNS(svgNS, "svg");
+      const tmpPath = document.createElementNS(svgNS, "path");
+      tmpPath.setAttribute("d", svgPathD);
+      tmpSvg.appendChild(tmpPath);
+
+      const totalLen = tmpPath.getTotalLength();
+      const stepPx = 1.8;
+      const samples: PathSample[] = [];
+      let hitIdx = 0;
+      let minPotholeDist = Infinity;
+
+      for (let len = 0; len <= totalLen; len += stepPx) {
+        const pt = tmpPath.getPointAtLength(len);
+        const ptPrev = tmpPath.getPointAtLength(Math.max(0, len - 8));
+        const ptNext = tmpPath.getPointAtLength(Math.min(totalLen, len + 8));
+        const angleDeg =
+          (Math.atan2(ptNext.y - ptPrev.y, ptNext.x - ptPrev.x) * 180) / Math.PI;
+        const d = Math.hypot(pt.x - potholeX, pt.y - potholeY);
+        if (d < minPotholeDist) {
+          minPotholeDist = d;
+          hitIdx = samples.length;
+        }
+        samples.push({ x: pt.x, y: pt.y, len, angleDeg });
+      }
+      // Guarantee last endpoint is included
+      const endPt = tmpPath.getPointAtLength(totalLen);
+      const lastPrev = tmpPath.getPointAtLength(Math.max(0, totalLen - 8));
+      samples.push({
+        x: endPt.x,
+        y: endPt.y,
+        len: totalLen,
+        angleDeg: (Math.atan2(endPt.y - lastPrev.y, endPt.x - lastPrev.x) * 180) / Math.PI,
+      });
+
+      const hitLen = samples[hitIdx].len;
+
+      // Wheel geometry relative to car center (matches 84x42 coupe SVG)
+      const rearOffset = -23;
+      const frontOffset = 22;
+      const halfTrack = 12.5;
+
+      // Continuous trail arrays split cleanly into pre-hit (whisper) and post-hit (skid)
+      const preRearL: Vec2[] = [];
+      const preRearR: Vec2[] = [];
+      const postRearL: Vec2[] = [];
+      const postRearR: Vec2[] = [];
+      const scrubFrontL: Vec2[] = [];
+      const scrubFrontR: Vec2[] = [];
+
+      const particles: DustParticle[] = [];
+      let lastSampleIdx = -1;
+      let hitFired = false;
+      let impactRingAge = -1; // seconds since impact
+      let lastFrameTime = 0;
+      let smokeCooldown = 0;
+
+      // Helper to compute car display pose (rotation, chassis jolt, slip) for any sample index
+      const getPose = (idx: number) => {
+        const s = samples[idx];
+        let spinDeg = 0;
+        let slipAbs = 0;
+        let isPostHit = false;
+        let brakeActive = 0;
+        let joltScale = 1;
+        let shadowCompress = 1;
+
+        if (idx >= hitIdx) {
+          isPostHit = true;
+          const postDist = Math.max(0, s.len - hitLen);
+          const postTotal = Math.max(1, totalLen - hitLen);
+          const postT = Math.min(1, postDist / postTotal);
+
+          // Whip sharply on impact, settle into a ~310° slide-out off the right edge
+          const easedSpin = 1 - Math.pow(1 - postT, 2.35);
+          spinDeg = easedSpin * 310;
+          slipAbs = Math.abs(Math.sin(((spinDeg % 360) * Math.PI) / 180));
+          brakeActive = Math.min(1, postDist / 26);
+
+          // Short suspension dip & rebound right after hitting the pothole
+          const impactT = Math.min(1, postDist / 130);
+          if (impactT < 1) {
+            const damp = Math.exp(-impactT * 5.2);
+            joltScale = 1 - 0.08 * Math.sin(impactT * Math.PI * 3) * damp;
+            shadowCompress = 1 - 0.52 * damp * Math.cos(impactT * Math.PI * 0.5);
           }
         }
 
-        // Before hitting the pothole: steady driving with light tracks.
-        // After hitting the pothole: car spins out (~300 deg) off-frame with dark skid marks!
-        let intensity = 0.12;
-        let spinDeg = 0;
+        const displayDeg = s.angleDeg + spinDeg;
+        return { s, displayDeg, isPostHit, brakeActive, slipAbs, joltScale, shadowCompress };
+      };
 
-        if (hitTriggered) {
-          const postT = Math.min(1, (progress - hitProgress) / (1 - hitProgress));
-          // Ease out the spin so it whips sharply right after impact and keeps sliding off-frame
-          const easedSpin = 1 - Math.pow(1 - postT, 2.2);
-          spinDeg = easedSpin * 310;
-          intensity = 0.95;
-          carEl.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotate(${rotDeg + spinDeg}deg)`;
+      const appendWheelSamples = (upToIdx: number) => {
+        for (let i = lastSampleIdx + 1; i <= upToIdx; i++) {
+          const { s, displayDeg, isPostHit, slipAbs } = getPose(i);
+          const rad = (displayDeg * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+
+          const rl: Vec2 = {
+            x: s.x + cos * rearOffset - sin * -halfTrack,
+            y: s.y + sin * rearOffset + cos * -halfTrack,
+          };
+          const rr: Vec2 = {
+            x: s.x + cos * rearOffset - sin * halfTrack,
+            y: s.y + sin * rearOffset + cos * halfTrack,
+          };
+
+          if (!isPostHit) {
+            preRearL.push(rl);
+            preRearR.push(rr);
+            // Seed post trail seamlessly from the exact pothole impact wheel coordinates
+            if (i === hitIdx - 1) {
+              postRearL.push(rl);
+              postRearR.push(rr);
+            }
+          } else {
+            if (postRearL.length === 0) {
+              postRearL.push(rl);
+              postRearR.push(rr);
+            } else {
+              postRearL.push(rl);
+              postRearR.push(rr);
+            }
+            if (slipAbs > 0.32) {
+              scrubFrontL.push({
+                x: s.x + cos * frontOffset - sin * -halfTrack,
+                y: s.y + sin * frontOffset + cos * -halfTrack,
+              });
+              scrubFrontR.push({
+                x: s.x + cos * frontOffset - sin * halfTrack,
+                y: s.y + sin * frontOffset + cos * halfTrack,
+              });
+            }
+          }
+        }
+        lastSampleIdx = upToIdx;
+      };
+
+      const drawRibbon = (
+        pts: Vec2[],
+        outerColor: string | CanvasGradient,
+        outerWidth: number,
+        ribColor: string | CanvasGradient,
+        ribWidth: number,
+        ribOffset: number,
+      ) => {
+        if (pts.length < 2) return;
+        fCtx.save();
+        fCtx.lineCap = "round";
+        fCtx.lineJoin = "round";
+
+        // Soft rubber base smear
+        fCtx.strokeStyle = outerColor;
+        fCtx.lineWidth = outerWidth;
+        traceOpenSmooth(fCtx, pts);
+        fCtx.stroke();
+
+        // Twin delicate tread grooves offset perpendicular to the wheel path
+        fCtx.strokeStyle = ribColor;
+        fCtx.lineWidth = ribWidth;
+        traceOpenSmooth(fCtx, offsetTrail(pts, -ribOffset));
+        fCtx.stroke();
+        traceOpenSmooth(fCtx, offsetTrail(pts, ribOffset));
+        fCtx.stroke();
+
+        fCtx.restore();
+      };
+
+      const drawWorldShadow = (
+        x: number,
+        y: number,
+        angleDeg: number,
+        compress: number,
+      ) => {
+        const offX = 4 + 3 * compress;
+        const offY = 5 + 4 * compress;
+        fCtx.save();
+        fCtx.translate(x + offX, y + offY);
+        fCtx.rotate((angleDeg * Math.PI) / 180);
+        fCtx.filter = `blur(${3 + 3 * compress}px)`;
+        fCtx.fillStyle = `rgba(34, 25, 0, ${0.22 + (1 - compress) * 0.1})`;
+        fCtx.beginPath();
+        fCtx.roundRect(-41, -18.5, 82, 37, 15);
+        fCtx.fill();
+        fCtx.restore();
+      };
+
+      const spawnImpactBurst = () => {
+        for (let i = 0; i < 10; i++) {
+          const ang = -Math.PI * 0.72 + (i / 9) * Math.PI * 1.15 + (Math.random() - 0.5) * 0.2;
+          const spd = 42 + Math.random() * 68;
+          particles.push({
+            x: potholeX + (Math.random() - 0.5) * 8,
+            y: potholeY + (Math.random() - 0.5) * 5,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 1.2 + Math.random() * 1.6,
+            life: 0,
+            maxLife: 0.45 + Math.random() * 0.28,
+            isSmoke: false,
+          });
+        }
+      };
+
+      const spawnSmokeWisp = (rl: Vec2, rr: Vec2) => {
+        for (const pt of [rl, rr]) {
+          particles.push({
+            x: pt.x + (Math.random() - 0.5) * 4,
+            y: pt.y + (Math.random() - 0.5) * 4,
+            vx: (Math.random() - 0.5) * 18,
+            vy: (Math.random() - 0.5) * 18 - 6,
+            size: 5 + Math.random() * 4,
+            life: 0,
+            maxLife: 0.65 + Math.random() * 0.35,
+            isSmoke: true,
+          });
+        }
+      };
+
+      const renderFrame = (idx: number, dt: number, finished: boolean) => {
+        appendWheelSamples(idx);
+        fCtx.clearRect(0, 0, width, height);
+
+        // 1. Pre-pothole whisper tracks (ultra-subtle, seamless)
+        drawRibbon(
+          preRearL,
+          "rgba(36, 28, 6, 0.065)",
+          5.0,
+          "rgba(30, 22, 6, 0.095)",
+          1.1,
+          1.8,
+        );
+        drawRibbon(
+          preRearR,
+          "rgba(36, 28, 6, 0.065)",
+          5.0,
+          "rgba(30, 22, 6, 0.095)",
+          1.1,
+          1.8,
+        );
+
+        // 2. Post-pothole deep silky rubber skid ribbons (seamless gradient entry)
+        if (postRearL.length >= 2) {
+          const p0 = postRearL[0];
+          const outerGrad = fCtx.createLinearGradient(p0.x, p0.y, p0.x + 88, p0.y - 12);
+          outerGrad.addColorStop(0, "rgba(24, 20, 10, 0.07)");
+          outerGrad.addColorStop(0.45, "rgba(18, 16, 10, 0.22)");
+          outerGrad.addColorStop(1, "rgba(16, 14, 10, 0.25)");
+
+          const ribGrad = fCtx.createLinearGradient(p0.x, p0.y, p0.x + 88, p0.y - 12);
+          ribGrad.addColorStop(0, "rgba(20, 16, 8, 0.12)");
+          ribGrad.addColorStop(0.4, "rgba(14, 12, 8, 0.44)");
+          ribGrad.addColorStop(1, "rgba(12, 11, 8, 0.48)");
+
+          drawRibbon(postRearL, outerGrad, 7.6, ribGrad, 1.55, 2.15);
+          drawRibbon(postRearR, outerGrad, 7.6, ribGrad, 1.55, 2.15);
         }
 
-        const rad = ((rotDeg + spinDeg) * Math.PI) / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-
-        const rearDist = -22;
-        const halfTrack = 11.5;
-
-        const leftTire = {
-          x: x + cos * rearDist - sin * -halfTrack,
-          y: y + sin * rearDist + cos * -halfTrack,
-        };
-        const rightTire = {
-          x: x + cos * rearDist - sin * halfTrack,
-          y: y + sin * rearDist + cos * halfTrack,
-        };
-
-        if (prevLeft && prevRight) {
-          drawUniformTrack(prevLeft, leftTire, intensity);
-          drawUniformTrack(prevRight, rightTire, intensity);
+        // Lighter front-tire scrub trails during peak sideways spin
+        if (scrubFrontL.length >= 2) {
+          drawRibbon(
+            scrubFrontL,
+            "rgba(24, 20, 10, 0.11)",
+            5.2,
+            "rgba(18, 15, 9, 0.2)",
+            1.1,
+            1.5,
+          );
+          drawRibbon(
+            scrubFrontR,
+            "rgba(24, 20, 10, 0.11)",
+            5.2,
+            "rgba(18, 15, 9, 0.2)",
+            1.1,
+            1.5,
+          );
         }
 
-        prevLeft = leftTire;
-        prevRight = rightTire;
-      },
-      onComplete() {
-        carEl.style.opacity = "0";
-      },
-    });
+        // 3. Expanding subtle hairline impact ring around the pothole
+        if (impactRingAge >= 0 && impactRingAge < 0.72) {
+          impactRingAge += dt;
+          const rt = Math.min(1, impactRingAge / 0.72);
+          const eased = 1 - Math.pow(1 - rt, 3);
+          const rX = 18 + eased * 44;
+          const rY = 10 + eased * 28;
+          fCtx.save();
+          fCtx.strokeStyle = `rgba(28, 22, 6, ${(1 - rt) * 0.34})`;
+          fCtx.lineWidth = Math.max(0.5, 1.6 * (1 - rt));
+          fCtx.beginPath();
+          fCtx.ellipse(potholeX, potholeY, rX, rY, -0.08, 0, Math.PI * 2);
+          fCtx.stroke();
+          fCtx.restore();
+        }
+
+        // 4. Update & render impact grit and soft rubber-smoke wisps
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+          const t = p.life / p.maxLife;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= p.isSmoke ? 0.94 : 0.91;
+          p.vy *= p.isSmoke ? 0.94 : 0.91;
+
+          fCtx.save();
+          if (p.isSmoke) {
+            const radius = p.size * (1 + t * 2.1);
+            const grad = fCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
+            grad.addColorStop(0, `rgba(255, 250, 224, ${(1 - t) * 0.32})`);
+            grad.addColorStop(1, "rgba(255, 250, 224, 0)");
+            fCtx.fillStyle = grad;
+            fCtx.beginPath();
+            fCtx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+            fCtx.fill();
+          } else {
+            fCtx.fillStyle = `rgba(38, 30, 10, ${(1 - t) * 0.65})`;
+            fCtx.beginPath();
+            fCtx.arc(p.x, p.y, p.size * (1 - t * 0.4), 0, Math.PI * 2);
+            fCtx.fill();
+          }
+          fCtx.restore();
+        }
+
+        // 5. Update world-space car shadow, car transform, and reactive brake lights
+        const pose = getPose(idx);
+        if (!finished) {
+          drawWorldShadow(pose.s.x, pose.s.y, pose.displayDeg, pose.shadowCompress);
+          carEl.style.opacity = "1";
+          carEl.style.transform = `translate3d(${pose.s.x}px, ${pose.s.y}px, 0) translate(-50%, -50%) rotate(${pose.displayDeg}deg)`;
+          carBodyEl.style.transform = `scale(${pose.joltScale})`;
+        } else {
+          carEl.style.opacity = "0";
+        }
+
+        if (brakeGlowRef.current) {
+          brakeGlowRef.current.style.opacity = String(pose.brakeActive);
+        }
+        if (headlightRef.current) {
+          headlightRef.current.style.opacity = String(0.55 - pose.brakeActive * 0.12);
+        }
+
+        // Spawn soft smoke wisps during active high-slip skidding
+        if (
+          !finished &&
+          pose.isPostHit &&
+          pose.slipAbs > 0.25 &&
+          postRearL.length > 0 &&
+          postRearR.length > 0
+        ) {
+          smokeCooldown -= dt;
+          if (smokeCooldown <= 0) {
+            smokeCooldown = 0.045;
+            spawnSmokeWisp(
+              postRearL[postRearL.length - 1],
+              postRearR[postRearR.length - 1],
+            );
+          }
+        }
+      };
+
+      // Position car off-screen initially
+      const firstPose = getPose(0);
+      carEl.style.transform = `translate3d(${firstPose.s.x}px, ${firstPose.s.y}px, 0) translate(-50%, -50%) rotate(${firstPose.displayDeg}deg)`;
+      carEl.style.opacity = "0";
+
+      const durationSec = 4.3;
+      let startTime = 0;
+
+      const tick = (now: number) => {
+        if (disposed) return;
+        if (!startTime) {
+          startTime = now;
+          lastFrameTime = now;
+        }
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+        lastFrameTime = now;
+
+        const elapsed = (now - startTime) / 1000;
+        const u = Math.min(1, elapsed / durationSec);
+        const eased = easeDriveProgress(u);
+        const idx = Math.min(
+          samples.length - 1,
+          Math.floor(eased * (samples.length - 1)),
+        );
+
+        if (!hitFired && idx >= hitIdx) {
+          hitFired = true;
+          impactRingAge = 0;
+          spawnImpactBurst();
+        }
+
+        const finished = u >= 1 && particles.length === 0 && impactRingAge >= 0.72;
+        renderFrame(idx, dt, u >= 1);
+
+        if (!finished) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          setCanReplay(true);
+        }
+      };
+
+      startTimer = window.setTimeout(() => {
+        if (!disposed) {
+          rafId = requestAnimationFrame(tick);
+        }
+      }, 260);
+    };
+
+    runScene();
+
+    let resizeTimeout = 0;
+    const handleResize = () => {
+      window.clearTimeout(resizeTimeout);
+      resizeTimeout = window.setTimeout(runScene, 180);
+    };
+    window.addEventListener("resize", handleResize);
 
     return () => {
-      tl.kill();
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(startTimer);
+      window.clearTimeout(resizeTimeout);
+      window.removeEventListener("resize", handleResize);
     };
-  }, [cardRef]);
+  }, [cardRef, replayKey]);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden hidden md:block">
-      <canvas ref={canvasRef} className="absolute inset-0" />
-      <div
-        ref={carRef}
-        className="absolute top-0 left-0 will-change-transform opacity-0"
-        style={{ width: 76, height: 38 }}
-        aria-hidden="true"
-      >
-        <div ref={carBodyRef} className="relative w-full h-full">
-          {/* Soft ground shadow */}
-          <div className="absolute inset-x-1 inset-y-0.5 rounded-full bg-black/20 blur-[4px] translate-y-1" />
-          {/* Top-down plain black car silhouette */}
-          <svg
-            viewBox="0 0 120 60"
-            className="relative w-full h-full drop-shadow-sm"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
+    <>
+      {/* Full-bleed canvas layers behind the editorial login card */}
+      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden hidden md:block">
+        <canvas ref={potholeCanvasRef} className="absolute inset-0" />
+        <canvas ref={fxCanvasRef} className="absolute inset-0" />
+
+        {/* Sleek sculpted top-down black coupe */}
+        <div
+          ref={carRef}
+          className="absolute top-0 left-0 will-change-transform opacity-0"
+          style={{ width: 92, height: 44 }}
+          aria-hidden="true"
+        >
+          <div
+            ref={carBodyRef}
+            className="relative w-full h-full will-change-transform"
           >
-            {/* Side mirrors */}
-            <path d="M72 8 C74 3, 78 3, 79 8 Z" fill="#111111" />
-            <path d="M72 52 C74 57, 78 57, 79 52 Z" fill="#111111" />
+            <svg
+              viewBox="0 0 180 86"
+              className="w-full h-full overflow-visible"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <linearGradient id="rpBodyGrad" x1="20" y1="8" x2="155" y2="76" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#2c2d31" />
+                  <stop offset="38%" stopColor="#141416" />
+                  <stop offset="100%" stopColor="#08080a" />
+                </linearGradient>
+                <linearGradient id="rpGlassGrad" x1="50" y1="18" x2="128" y2="66" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#3b4048" />
+                  <stop offset="55%" stopColor="#1b1e24" />
+                  <stop offset="100%" stopColor="#0f1115" />
+                </linearGradient>
+                <linearGradient id="rpBeamGrad" x1="158" y1="43" x2="232" y2="43" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#fff7c2" stopOpacity="0.48" />
+                  <stop offset="100%" stopColor="#fff7c2" stopOpacity="0" />
+                </linearGradient>
+                <radialGradient id="rpBrakeHalo" cx="0.5" cy="0.5" r="0.5">
+                  <stop offset="0%" stopColor="#ef4444" stopOpacity="0.72" />
+                  <stop offset="100%" stopColor="#ef4444" stopOpacity="0" />
+                </radialGradient>
+              </defs>
 
-            {/* Main body (front facing right) */}
-            <path
-              d="M12 14
-                 C16 10, 30 9, 55 9
-                 L86 10
-                 C104 11, 115 17, 116 30
-                 C115 43, 104 49, 86 50
-                 L55 51
-                 C30 51, 16 50, 12 46
-                 C8 40, 8 20, 12 14 Z"
-              fill="#111111"
-            />
+              {/* Soft forward headlight cones */}
+              <g ref={headlightRef} opacity="0.52">
+                <path d="M158 25 L234 9 L234 38 L158 31 Z" fill="url(#rpBeamGrad)" />
+                <path d="M158 61 L234 77 L234 48 L158 55 Z" fill="url(#rpBeamGrad)" />
+              </g>
 
-            {/* Front windshield */}
-            <path
-              d="M66 15
-                 C74 15, 81 17, 84 21
-                 C85 26, 85 34, 84 39
-                 C81 43, 74 45, 66 45
-                 C68 36, 68 24, 66 15 Z"
-              fill="#fde047"
-              fillOpacity="0.92"
-            />
+              {/* Reactive brake-light halo (flares ON at pothole impact) */}
+              <g ref={brakeGlowRef} opacity="0" style={{ transition: "opacity 90ms ease-out" }}>
+                <ellipse cx="14" cy="24" rx="16" ry="11" fill="url(#rpBrakeHalo)" />
+                <ellipse cx="14" cy="62" rx="16" ry="11" fill="url(#rpBrakeHalo)" />
+                <path d="M17 21 C19 19, 23 19, 25 21 L23 26 C20 26, 18 25, 17 21 Z" fill="#ff3b30" />
+                <path d="M17 65 C19 67, 23 67, 25 65 L23 60 C20 60, 18 61, 17 65 Z" fill="#ff3b30" />
+                <rect x="16" y="29" width="2.2" height="28" rx="1.1" fill="#ff453a" opacity="0.92" />
+              </g>
 
-            {/* Rear windshield */}
-            <path
-              d="M23 18
-                 C27 16, 32 16, 35 17
-                 C34 25, 34 35, 35 43
-                 C32 44, 27 44, 23 42
-                 C21 35, 21 25, 23 18 Z"
-              fill="#fde047"
-              fillOpacity="0.92"
-            />
+              {/* Slim aero wing mirrors */}
+              <path d="M104 17 C106 10, 112 9, 114 17 Z" fill="#161618" />
+              <path d="M104 69 C106 76, 112 77, 114 69 Z" fill="#161618" />
 
-            {/* Side windows (left & right) */}
-            <path
-              d="M39 13 L61 13 L59 17 L40 17 Z"
-              fill="#fde047"
-              fillOpacity="0.88"
-            />
-            <path
-              d="M39 47 L61 47 L59 43 L40 43 Z"
-              fill="#fde047"
-              fillOpacity="0.88"
-            />
+              {/* Sculpted coupe body (front facing right) */}
+              <path
+                d="M21 21
+                   C29 15, 48 14, 82 14
+                   L122 15
+                   C146 16, 161 24, 163 43
+                   C161 62, 146 70, 122 71
+                   L82 72
+                   C48 72, 29 71, 21 65
+                   C15 58, 15 28, 21 21 Z"
+                fill="url(#rpBodyGrad)"
+              />
 
-            {/* Headlights */}
-            <path
-              d="M104 14 C110 16, 113 19, 114 23 C110 22, 106 19, 104 14 Z"
-              fill="#fef9c3"
-            />
-            <path
-              d="M104 46 C110 44, 113 41, 114 37 C110 38, 106 41, 104 46 Z"
-              fill="#fef9c3"
-            />
+              {/* Subtle crisp shoulder-line highlight (key light top-left) */}
+              <path
+                d="M28 21 C45 17, 78 16.5, 120 17.5 C140 18, 152 24, 156 35"
+                stroke="rgba(255,255,255,0.16)"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
 
-            {/* Taillights */}
-            <path
-              d="M11 16 C13 14, 16 14, 18 15 C16 18, 13 19, 11 16 Z"
-              fill="#ef4444"
-              fillOpacity="0.85"
-            />
-            <path
-              d="M11 44 C13 46, 16 46, 18 45 C16 42, 13 41, 11 44 Z"
-              fill="#ef4444"
-              fillOpacity="0.85"
-            />
-          </svg>
+              {/* Sculpted hood crease lines */}
+              <path
+                d="M124 27 L153 31 M124 59 L153 55"
+                stroke="rgba(255,255,255,0.1)"
+                strokeWidth="1.1"
+                strokeLinecap="round"
+              />
+
+              {/* Windshield glass */}
+              <path
+                d="M96 22
+                   C107 22, 118 25, 122 30
+                   C124 37, 124 49, 122 56
+                   C118 61, 107 64, 96 64
+                   C99 51, 99 35, 96 22 Z"
+                fill="url(#rpGlassGrad)"
+              />
+              {/* Glossy angled glass reflection */}
+              <path
+                d="M103 25 L112 26 L104 59 L99 57 Z"
+                fill="rgba(255,255,255,0.13)"
+              />
+
+              {/* Rear fastback glass */}
+              <path
+                d="M36 25
+                   C42 22, 50 22, 55 24
+                   C53 36, 53 50, 55 62
+                   C50 64, 42 64, 36 61
+                   C33 50, 33 36, 36 25 Z"
+                fill="url(#rpGlassGrad)"
+              />
+
+              {/* Sleek side greenhouse windows */}
+              <path d="M59 19 L91 19 L89 24 L61 24 Z" fill="#23272f" />
+              <path d="M59 67 L91 67 L89 62 L61 62 Z" fill="#23272f" />
+
+              {/* Subtle satin roof panel */}
+              <path
+                d="M57 25 L94 24 C97 36, 97 50, 94 62 L57 61 C55 50, 55 36, 57 25 Z"
+                fill="#141416"
+                stroke="rgba(255,255,255,0.06)"
+                strokeWidth="0.8"
+              />
+
+              {/* Crisp LED headlight blades */}
+              <path
+                d="M148 21 C154 23, 159 27, 160 32 C156 30, 151 27, 148 21 Z"
+                fill="#fffde8"
+              />
+              <path
+                d="M148 65 C154 63, 159 59, 160 54 C156 56, 151 59, 148 65 Z"
+                fill="#fffde8"
+              />
+
+              {/* Dim resting taillights */}
+              <path
+                d="M17.5 22 C19.5 20.5, 22.5 20.5, 24 22 L22 25.5 C20 25.5, 18 24.5, 17.5 22 Z"
+                fill="#991b1b"
+                opacity="0.72"
+              />
+              <path
+                d="M17.5 64 C19.5 65.5, 22.5 65.5, 24 64 L22 60.5 C20 60.5, 18 61.5, 17.5 64 Z"
+                fill="#991b1b"
+                opacity="0.72"
+              />
+            </svg>
+          </div>
         </div>
       </div>
-    </div>
+
+      {/* Quiet bottom-right replay button after the drive concludes */}
+      <button
+        type="button"
+        onClick={() => setReplayKey((k) => k + 1)}
+        className={`hidden md:inline-flex items-center gap-1.5 fixed bottom-5 right-7 z-20 font-mono text-[10px] uppercase tracking-[0.18em] text-black/60 hover:text-black transition-all duration-300 cursor-pointer ${
+          canReplay
+            ? "opacity-100 translate-y-0"
+            : "opacity-0 translate-y-1 pointer-events-none"
+        }`}
+      >
+        <span aria-hidden="true">↻</span>
+        <span>Replay drive</span>
+      </button>
+    </>
   );
 }
