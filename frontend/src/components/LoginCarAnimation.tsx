@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 interface LoginCarAnimationProps {
-  cardRef: RefObject<HTMLDivElement | null>;
+  stageRef: RefObject<HTMLDivElement | null>;
 }
 
 interface PathSample {
@@ -249,7 +249,7 @@ function easeDriveProgress(u: number): number {
   return u * 0.68 + s * 0.32;
 }
 
-export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
+export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) {
   const potholeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const carRef = useRef<HTMLDivElement | null>(null);
@@ -264,8 +264,8 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
     const fxCanvas = fxCanvasRef.current;
     const carEl = carRef.current;
     const carBodyEl = carBodyRef.current;
-    const cardEl = cardRef.current;
-    if (!potholeCanvas || !fxCanvas || !carEl || !carBodyEl || !cardEl) return;
+    const stageEl = stageRef.current;
+    if (!potholeCanvas || !fxCanvas || !carEl || !carBodyEl || !stageEl) return;
 
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
@@ -294,59 +294,39 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       window.clearTimeout(startTimer);
       setCanReplay(false);
 
-      const width = window.innerWidth;
-      const height = window.innerHeight;
+      const bounds = stageEl.getBoundingClientRect();
+      const width = bounds.width;
+      const height = bounds.height;
+
+      if (width < 200 || height < 200) return;
 
       const pCtx = setupCanvas(potholeCanvas, width, height);
       const fCtx = setupCanvas(fxCanvas, width, height);
       if (!pCtx || !fCtx) return;
 
-      // Skip on narrow mobile screens or reduced-motion preference
-      if (width < 768 || prefersReducedMotion) {
+      if (prefersReducedMotion) {
         carEl.style.opacity = "0";
         return;
       }
 
-      const rect = cardEl.getBoundingClientRect();
-      const headerBottom = 64;
-      const topGap = Math.max(82, rect.top - headerBottom);
-      const roadTopY = headerBottom + topGap * 0.56;
-      const leftCurveX = Math.max(44, rect.left - Math.min(88, Math.max(52, rect.left * 0.42)));
-      const startY = Math.min(height - 96, rect.top + rect.height * 0.62);
-      const flatStartX = rect.left + 26;
-      const potholeX = rect.left + rect.width * 0.34;
-      const potholeY = roadTopY;
+      // Vertical-to-diagonal stage choreography matching the split-view sketch:
+      // 1) Enters from bottom-center curving gently upward
+      // 2) Cruises straight up into the pothole near center of the right panel
+      // 3) Hits pothole -> swerves sharply & spins out toward the top-right exit
+      const potholeX = width * 0.44;
+      const potholeY = height * 0.44;
 
-      // Keep swerve apex safely below header bar
-      const swerveAmp = Math.min(34, Math.max(20, (roadTopY - headerBottom - 20) * 0.78));
-      const exitY = Math.min(height - 100, rect.top + rect.height * 0.38);
-
-      // Render sculptural recessed pothole once on bottom layer
       renderEditorialPothole(pCtx, potholeX, potholeY);
 
-      // Build mathematically C1-continuous SVG road & swerve path
-      const turnX = leftCurveX + 8;
-      const turnY = roadTopY + (startY - roadTopY) * 0.24;
-      const handleScale = 0.55;
-      const tangentX = 0.26;
-      const tangentY = -0.965;
-      const hIn = 68;
-      const hOut = (turnY - roadTopY) * 0.92;
-
       const svgPathD = [
-        `M -110 ${startY}`,
-        // Broad smooth sweep from bottom-left up toward left bend
-        `C ${leftCurveX - 72} ${startY - 4}, ${turnX - tangentX * hIn} ${turnY - tangentY * hIn}, ${turnX} ${turnY}`,
-        // Exact collinear exit into dead-horizontal upper straightaway
-        `C ${turnX + tangentX * hOut * handleScale} ${turnY + tangentY * hOut * handleScale}, ${leftCurveX + 42} ${roadTopY}, ${flatStartX} ${roadTopY}`,
-        // Calm steady straight cruise directly into the pothole
-        `L ${potholeX} ${roadTopY}`,
-        // Sudden evasive swerve UP away from pothole (matches horizontal incoming tangent)
-        `C ${potholeX + 54} ${roadTopY}, ${potholeX + 82} ${roadTopY - swerveAmp}, ${potholeX + 158} ${roadTopY - swerveAmp * 0.94}`,
-        // Overcorrection whip sweeping past top-right edge
-        `C ${potholeX + 245} ${roadTopY - swerveAmp * 0.88}, ${rect.right - 30} ${roadTopY + 12}, ${rect.right + 44} ${roadTopY + 34}`,
-        // Wide uncontrolled slide off-frame right
-        `C ${rect.right + 114} ${roadTopY + 54}, ${rect.right + 148} ${exitY - 12}, ${width + 150} ${exitY}`,
+        `M ${width * 0.42} ${height + 110}`,
+        // Gentle natural S-approach from bottom edge up toward center lane
+        `C ${width * 0.56} ${height * 0.86}, ${width * 0.34} ${height * 0.72}, ${potholeX} ${height * 0.62}`,
+        // Calm vertical cruise straight into the pothole
+        `L ${potholeX} ${potholeY}`,
+        // Sudden evasive swerve & wide spin-out curving up-right out of frame
+        `C ${potholeX} ${potholeY - 95}, ${width * 0.62} ${height * 0.36}, ${width * 0.76} ${height * 0.24}`,
+        `C ${width * 0.88} ${height * 0.14}, ${width * 0.96} ${height * 0.1}, ${width + 130} ${height * 0.04}`,
       ].join(" ");
 
       // Sample path at uniform 1.8px arc-length steps via offscreen SVGPathElement
@@ -779,12 +759,12 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       window.clearTimeout(resizeTimeout);
       window.removeEventListener("resize", handleResize);
     };
-  }, [cardRef, replayKey]);
+  }, [stageRef, replayKey]);
 
   return (
     <>
-      {/* Full-bleed canvas layers behind the editorial login card */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden hidden md:block">
+      {/* Full-bleed canvas layers inside the right-hand yellow stage */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
         <canvas ref={potholeCanvasRef} className="absolute inset-0" />
         <canvas ref={fxCanvasRef} className="absolute inset-0" />
 
@@ -941,7 +921,7 @@ export default function LoginCarAnimation({ cardRef }: LoginCarAnimationProps) {
       <button
         type="button"
         onClick={() => setReplayKey((k) => k + 1)}
-        className={`hidden md:inline-flex items-center gap-1.5 fixed bottom-5 right-7 z-20 font-mono text-[10px] uppercase tracking-[0.18em] text-black/60 hover:text-black transition-all duration-300 cursor-pointer ${
+        className={`inline-flex items-center gap-1.5 absolute bottom-7 right-8 z-20 font-mono text-[10px] uppercase tracking-[0.18em] text-black/60 hover:text-black transition-all duration-300 cursor-pointer ${
           canReplay
             ? "opacity-100 translate-y-0"
             : "opacity-0 translate-y-1 pointer-events-none"

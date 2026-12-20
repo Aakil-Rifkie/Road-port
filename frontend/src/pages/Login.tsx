@@ -18,7 +18,7 @@ interface Props {
 
 export default function Login({ onLogin }: Props) {
   const navigate = useNavigate();
-  const cardRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [page, setPage] = useState<"login" | "register">("login");
   const [submitting, setSubmitting] = useState(false);
 
@@ -144,103 +144,50 @@ export default function Login({ onLogin }: Props) {
     ${err ? "border-red-400" : "border-gray-200 focus:border-black"}`;
 
   return (
-    <div className="relative min-h-screen yellow-stage flex flex-col items-center justify-center px-5 pt-24 pb-12 overflow-hidden selection:bg-[#0e0e10] selection:text-[#f5d123]">
-      {/* Subtle tactile studio grain */}
-      <div
-        className="pointer-events-none fixed inset-0 studio-grain opacity-[0.045] z-0"
-        aria-hidden="true"
-      />
-
-      {/* Delicate architectural margin guide hairlines */}
-      <div
-        className="pointer-events-none fixed inset-y-0 left-7 w-px bg-black/[0.06] hidden lg:block z-0"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none fixed inset-y-0 right-7 w-px bg-black/[0.06] hidden lg:block z-0"
-        aria-hidden="true"
-      />
-
-      {/* Refined car, pothole & tire-ribbon canvas layer */}
-      <LoginCarAnimation cardRef={cardRef} />
-
-      {/* Minimal editorial header bar */}
-      <header className="fixed inset-x-0 top-0 h-16 px-6 md:px-10 flex items-center justify-between z-20 border-b border-black/[0.07] bg-[#fae042]/35 backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          <img
-            src={logo}
-            alt="RoadPort"
-            className="w-6 h-6 object-contain"
-          />
-          <span className="text-[15px] font-bold tracking-[-0.03em] text-[#0e0e10]">
-            RoadPort
-          </span>
-        </div>
-
-        <p className="hidden lg:block font-mono text-[10px] uppercase tracking-[0.2em] text-black/50">
-          Colombo Civic Network · 06.9271° N, 79.8612° E
-        </p>
-
-        <nav
-          aria-label="Account mode"
-          className="flex items-center gap-0.5 p-1 rounded-full bg-black/[0.07] border border-black/[0.06]"
-        >
-          <button
-            type="button"
-            onClick={switchToLogin}
-            className={`px-3.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-[0.14em] transition-all duration-250 cursor-pointer ${
-              page === "login"
-                ? "bg-[#0e0e10] text-[#faf8f2] shadow-sm"
-                : "text-black/60 hover:text-black"
-            }`}
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            onClick={switchToRegister}
-            className={`px-3.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-[0.14em] transition-all duration-250 cursor-pointer ${
-              page === "register"
-                ? "bg-[#0e0e10] text-[#faf8f2] shadow-sm"
-                : "text-black/60 hover:text-black"
-            }`}
-          >
-            Register
-          </button>
-        </nav>
-      </header>
-
-      {/* Restored classic login card */}
-      <div
-        ref={cardRef}
-        className="relative z-10 bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row min-h-[520px] font-mono"
-      >
-        {/* Left panel — hidden on mobile */}
-        <div className="hidden md:flex bg-gray-50 border-r border-gray-100 md:w-2/5 flex-col p-8">
-          <div className="w-2 h-2 rounded-full bg-yellow-400 mb-auto" />
-          <div className="flex flex-col items-center justify-center flex-1 gap-6 py-8">
-            <img src={logo} alt="RoadPort" className="w-20 h-20 object-contain" />
-            <h2 className="text-sm font-black uppercase tracking-widest text-gray-900 text-center leading-relaxed">
-              Work with us to
-              <br />
-              save the roads
-            </h2>
-          </div>
-          <p className="text-[10px] text-gray-400 uppercase tracking-widest">
-            Colombo Road Network
-          </p>
-        </div>
-
-        {/* Right panel */}
-        <div className="flex-1 flex flex-col justify-center px-8 py-10 md:px-12">
-          {/* Mobile logo */}
-          <div className="flex md:hidden items-center gap-3 mb-8">
-            <img src={logo} alt="RoadPort" className="w-8 h-8 object-contain" />
-            <span className="text-xs font-black uppercase tracking-widest text-gray-900">
+    <div className="min-h-screen w-full grid grid-cols-1 md:grid-cols-12 overflow-hidden bg-white">
+      {/* LEFT — Classic RoadPort Login / Register Panel */}
+      <section className="md:col-span-5 lg:col-span-5 bg-white flex flex-col justify-between px-8 py-8 sm:px-12 lg:px-16 border-r border-black/[0.08] min-h-screen font-mono relative z-10">
+        {/* Top bar */}
+        <header className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <img src={logo} alt="RoadPort" className="w-7 h-7 object-contain" />
+            <span className="text-sm font-black uppercase tracking-widest text-gray-900">
               RoadPort
             </span>
           </div>
 
+          <nav
+            aria-label="Account mode"
+            className="flex items-center gap-0.5 p-1 rounded-full bg-gray-100 border border-gray-200/80"
+          >
+            <button
+              type="button"
+              onClick={switchToLogin}
+              className={`px-3 py-1 rounded-full text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
+                page === "login"
+                  ? "bg-black text-white font-bold"
+                  : "text-gray-500 hover:text-black"
+              }`}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={switchToRegister}
+              className={`px-3 py-1 rounded-full text-[10px] uppercase tracking-wider transition-all cursor-pointer ${
+                page === "register"
+                  ? "bg-black text-white font-bold"
+                  : "text-gray-500 hover:text-black"
+              }`}
+            >
+              Register
+            </button>
+          </nav>
+        </header>
+
+        {/* Center form */}
+        <div className="w-full max-w-sm mx-auto my-auto py-10">
+          <div className="w-2 h-2 rounded-full bg-yellow-400 mb-5" />
           <h1 className="text-2xl font-black uppercase tracking-tight text-gray-900 mb-1">
             {page === "login" ? "Welcome back" : "Create account"}
           </h1>
@@ -404,12 +351,34 @@ export default function Login({ onLogin }: Props) {
             )}
           </form>
         </div>
-      </div>
 
-      {/* Quiet bottom-left footer metadata */}
-      <footer className="hidden md:block fixed bottom-5 left-7 z-20 font-mono text-[10px] uppercase tracking-[0.18em] text-black/50">
-        RoadPort · Colombo Road Network
-      </footer>
+        {/* Bottom metadata */}
+        <footer className="flex items-center justify-between text-[10px] text-gray-400 uppercase tracking-widest">
+          <span>Colombo Road Network</span>
+          <span>06.9271° N</span>
+        </footer>
+      </section>
+
+      {/* RIGHT — Dedicated Sunlit Yellow Car Animation Stage */}
+      <section
+        ref={stageRef}
+        className="hidden md:block md:col-span-7 lg:col-span-7 relative yellow-stage overflow-hidden min-h-screen"
+      >
+        {/* Subtle tactile studio grain */}
+        <div
+          className="pointer-events-none absolute inset-0 studio-grain opacity-[0.045] z-0"
+          aria-hidden="true"
+        />
+
+        {/* Quiet corner editorial caption */}
+        <div className="pointer-events-none absolute top-8 left-8 right-8 flex items-center justify-between z-10 font-mono text-[10px] uppercase tracking-[0.2em] text-black/45">
+          <span>Work with us to save the roads</span>
+          <span>LK — 01</span>
+        </div>
+
+        {/* Car, pothole, and continuous tire-ribbon canvas */}
+        <LoginCarAnimation stageRef={stageRef} />
+      </section>
     </div>
   );
 }
