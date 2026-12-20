@@ -258,6 +258,8 @@ export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) 
   const headlightRef = useRef<SVGGElement | null>(null);
   const [replayKey, setReplayKey] = useState(0);
   const [canReplay, setCanReplay] = useState(false);
+  const [pinPos, setPinPos] = useState<Vec2 | null>(null);
+  const [showPin, setShowPin] = useState(false);
 
   useEffect(() => {
     const potholeCanvas = potholeCanvasRef.current;
@@ -273,6 +275,7 @@ export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) 
 
     let rafId = 0;
     let startTimer = 0;
+    let pinTimer = 0;
     let disposed = false;
 
     const setupCanvas = (canvas: HTMLCanvasElement, w: number, h: number) => {
@@ -292,7 +295,9 @@ export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) 
       if (disposed) return;
       cancelAnimationFrame(rafId);
       window.clearTimeout(startTimer);
+      window.clearTimeout(pinTimer);
       setCanReplay(false);
+      setShowPin(false);
 
       const bounds = stageEl.getBoundingClientRect();
       const width = bounds.width;
@@ -316,6 +321,7 @@ export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) 
       const potholeX = width * 0.44;
       const potholeY = height * 0.44;
 
+      setPinPos({ x: potholeX, y: potholeY });
       renderEditorialPothole(pCtx, potholeX, potholeY);
 
       const svgPathD = [
@@ -724,6 +730,10 @@ export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) 
           hitFired = true;
           impactRingAge = 0;
           spawnImpactBurst();
+          // Brief beat after impact so the viewer sees the swerve before the pin drops
+          pinTimer = window.setTimeout(() => {
+            if (!disposed) setShowPin(true);
+          }, 240);
         }
 
         const finished = u >= 1 && particles.length === 0 && impactRingAge >= 0.72;
@@ -756,6 +766,7 @@ export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) 
       disposed = true;
       cancelAnimationFrame(rafId);
       window.clearTimeout(startTimer);
+      window.clearTimeout(pinTimer);
       window.clearTimeout(resizeTimeout);
       window.removeEventListener("resize", handleResize);
     };
@@ -916,6 +927,40 @@ export default function LoginCarAnimation({ stageRef }: LoginCarAnimationProps) 
           </div>
         </div>
       </div>
+
+      {/* Minimal hazard pin-drop callout anchored to the pothole after impact */}
+      {pinPos && (
+        <div
+          className={`pointer-events-none absolute z-10 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            showPin
+              ? "opacity-100 scale-100 translate-y-0"
+              : "opacity-0 scale-90 -translate-y-2"
+          }`}
+          style={{ left: pinPos.x, top: pinPos.y }}
+          aria-hidden="true"
+        >
+          {/* Pulsing hairline ring on the pothole */}
+          <span className="absolute -left-3 -top-3 w-6 h-6 rounded-full border border-[#0e0e10]/35 animate-ping" />
+          {/* Crisp map marker dot */}
+          <span className="absolute -left-[5px] -top-[5px] w-[10px] h-[10px] rounded-full bg-[#0e0e10] ring-2 ring-[#faf8f2] flex items-center justify-center">
+            <span className="w-1 h-1 rounded-full bg-[#f59e0b]" />
+          </span>
+
+          {/* Fine horizontal stem + minimal callout tag */}
+          <div className="absolute right-[10px] -top-[1px] flex items-center">
+            <div className="bg-[#0e0e10] text-[#faf8f2] px-3 py-1.5 rounded-[4px] shadow-lg whitespace-nowrap flex flex-col gap-0.5">
+              <div className="flex items-center gap-1.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.14em]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b]" />
+                <span>Pothole flagged</span>
+              </div>
+              <span className="font-mono text-[8.5px] tracking-[0.08em] text-[#faf8f2]/55">
+                6.9218° N, 79.8452° E
+              </span>
+            </div>
+            <span className="w-5 h-px bg-[#0e0e10]/45" />
+          </div>
+        </div>
+      )}
 
       {/* Quiet bottom-right replay button after the drive concludes */}
       <button

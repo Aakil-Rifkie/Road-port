@@ -376,6 +376,11 @@ export default function Login({ onLogin }: Props) {
           <span>LK — 01</span>
         </div>
 
+        {/* Subtle small bottom copy balancing the replay button */}
+        <p className="pointer-events-none absolute bottom-7 left-8 z-10 font-mono text-[10px] uppercase tracking-[0.16em] text-black/45 max-w-[300px] leading-relaxed">
+          Map road hazards across Colombo before someone hits them.
+        </p>
+
         {/* Car, pothole, and continuous tire-ribbon canvas */}
         <LoginCarAnimation stageRef={stageRef} />
       </section>
